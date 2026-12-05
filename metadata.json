@@ -1,0 +1,8 @@
+{
+  "name": "MoneyPrinterTurbo",
+  "description": "All-in-one AI short video generator and BharatBazaro deal shorts studio with script generation, voiceover, bundled BGM, subtitles, and task management.",
+  "requestFramePermissions": [],
+  "capabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

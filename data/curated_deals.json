@@ -1,0 +1,134 @@
+[
+  {
+    "asin": "B09W2GFM7Y",
+    "title": "Pigeon 1.8 Litre Stainless Steel Electric Kettle",
+    "category": "Hostel & Daily Essentials",
+    "mrp": 1295,
+    "price": 549,
+    "discount": 58,
+    "savings": 746,
+    "rating": 4.1,
+    "reviews": 94200,
+    "affiliate_url": "https://www.amazon.in/dp/B09W2GFM7Y?tag=dammaiprasad-21",
+    "default_lang": "hi",
+    "default_voice": "hi-IN-SwaraNeural-Female",
+    "bgm": "output003.mp3",
+    "theme": {
+      "bgHex": "#1e1b4b",
+      "headerHex": "#ea580c",
+      "accentHex": "#fbbf24",
+      "headerText": "HOSTEL & HOME MUST-HAVE",
+      "hookBadge": "94,000+ REVIEWS"
+    }
+  },
+  {
+    "asin": "B08F9G3Y8D",
+    "title": "Philips All-in-One Multi Grooming Kit 9-in-1",
+    "category": "Men's Grooming",
+    "mrp": 2295,
+    "price": 1449,
+    "discount": 37,
+    "savings": 846,
+    "rating": 4.4,
+    "reviews": 51200,
+    "affiliate_url": "https://www.amazon.in/dp/B08F9G3Y8D?tag=dammaiprasad-21",
+    "default_lang": "en",
+    "default_voice": "en-IN-NeerjaNeural-Female",
+    "bgm": "output006.mp3",
+    "theme": {
+      "bgHex": "#18181b",
+      "headerHex": "#2563eb",
+      "accentHex": "#60a5fa",
+      "headerText": "PHILIPS SALON PRECISION",
+      "hookBadge": "9-IN-1 TRIMMER"
+    }
+  },
+  {
+    "asin": "B09VDN3T3D",
+    "title": "Portronics Power Bank 10000mAh 22.5W Fast Charging",
+    "category": "Mobile Tech & Power",
+    "mrp": 1999,
+    "price": 799,
+    "discount": 60,
+    "savings": 1200,
+    "rating": 4.3,
+    "reviews": 18900,
+    "affiliate_url": "https://www.amazon.in/dp/B09VDN3T3D?tag=dammaiprasad-21",
+    "default_lang": "hi",
+    "default_voice": "hi-IN-SwaraNeural-Female",
+    "bgm": "output007.mp3",
+    "theme": {
+      "bgHex": "#581c87",
+      "headerHex": "#db2777",
+      "accentHex": "#f472b6",
+      "headerText": "POCKET POWER BANK LOOT",
+      "hookBadge": "22.5W FAST CHARGE"
+    }
+  },
+  {
+    "asin": "B091CR2FXY",
+    "title": "AGARO Regency Air Fryer 12L 1800W",
+    "category": "Appliances & Cooking",
+    "mrp": 15999,
+    "price": 7499,
+    "discount": 53,
+    "savings": 8500,
+    "rating": 4.5,
+    "reviews": 12800,
+    "affiliate_url": "https://www.amazon.in/dp/B091CR2FXY?tag=dammaiprasad-21",
+    "default_lang": "en",
+    "default_voice": "en-IN-PrabhatNeural-Male",
+    "bgm": "output002.mp3",
+    "theme": {
+      "bgHex": "#064e3b",
+      "headerHex": "#10b981",
+      "accentHex": "#34d399",
+      "headerText": "53% OFF MASSIVE PRICE DROP",
+      "hookBadge": "SAVE FLAT ₹8,500"
+    }
+  },
+  {
+    "asin": "B002MPPTB8",
+    "title": "Hawkins Futura Hard Anodised Pressure Cooker 3L",
+    "category": "Home & Kitchen",
+    "mrp": 3350,
+    "price": 2499,
+    "discount": 25,
+    "savings": 851,
+    "rating": 4.4,
+    "reviews": 28400,
+    "affiliate_url": "https://www.amazon.in/dp/B002MPPTB8?tag=dammaiprasad-21",
+    "default_lang": "hi",
+    "default_voice": "hi-IN-MadhurNeural-Male",
+    "bgm": "output001.mp3",
+    "theme": {
+      "bgHex": "#0f172a",
+      "headerHex": "#dc2626",
+      "accentHex": "#f59e0b",
+      "headerText": "BHARATBAZARO KITCHEN LOOT",
+      "hookBadge": "TOP RATED COOKER"
+    }
+  },
+  {
+    "asin": "B09NVPSCQT",
+    "title": "Noise Buds VS102 Wireless Earbuds 50H Playtime",
+    "category": "Electronics & Audio",
+    "mrp": 2999,
+    "price": 899,
+    "discount": 70,
+    "savings": 2100,
+    "rating": 4.2,
+    "reviews": 68400,
+    "affiliate_url": "https://www.amazon.in/dp/B09NVPSCQT?tag=dammaiprasad-21",
+    "default_lang": "en",
+    "default_voice": "en-IN-PrabhatNeural-Male",
+    "bgm": "output004.mp3",
+    "theme": {
+      "bgHex": "#0f172a",
+      "headerHex": "#7c3aed",
+      "accentHex": "#06b6d4",
+      "headerText": "UNDER ₹999 TECH LOOT",
+      "hookBadge": "70% OFF • 50H PLAYTIME"
+    }
+  }
+]
