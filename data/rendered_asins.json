@@ -1,7 +1,7 @@
 {
   "B09W2GFM7Y": {
-    "rendered_at_epoch": 1796540235,
-    "rendered_at_iso": "2026-12-06T06:57:15Z",
+    "rendered_at_epoch": 1796542309,
+    "rendered_at_iso": "2026-12-06T07:31:49Z",
     "title": "Pigeon 1.8 Litre Stainless Steel Electric Kettle",
     "languages": [
       "hi",
@@ -11,7 +11,10 @@
     "video_files": [
       "bharatbazaro_B09W2GFM7Y_hi.mp4",
       "bharatbazaro_B09W2GFM7Y_en.mp4"
-    ]
+    ],
+    "video_engine": "Clean Studio Motion Fallback (Direct AI Video unavailable)",
+    "product_source": "Cached Real Product Photo",
+    "api_notes": "gemini-omni-1.2-flash HTTP 429: Rate limit exceeded for model gemini-omni-1.2-flash (limit: 0 input tokens per minute on Free Tier). Please upgrade your tier at https://ai.dev/rate-limit."
   },
   "B0BC8P3X64": {
     "rendered_at_epoch": 1796212728,
@@ -200,8 +203,8 @@
     "video_file": "bharatbazaro_B0BF54979C_hi.mp4"
   },
   "B08F9G3Y8D": {
-    "rendered_at_epoch": 1796540364,
-    "rendered_at_iso": "2026-12-06T06:59:24Z",
+    "rendered_at_epoch": 1796542358,
+    "rendered_at_iso": "2026-12-06T07:32:38Z",
     "title": "Philips All-in-One Multi Grooming Kit 9-in-1",
     "languages": [
       "hi",
@@ -211,11 +214,14 @@
     "video_files": [
       "bharatbazaro_B08F9G3Y8D_hi.mp4",
       "bharatbazaro_B08F9G3Y8D_en.mp4"
-    ]
+    ],
+    "video_engine": "Clean Studio Motion Fallback (Direct AI Video unavailable)",
+    "product_source": "Cached Real Product Photo",
+    "api_notes": "gemini-omni-1.2-flash HTTP 429: Rate limit exceeded for model gemini-omni-1.2-flash (limit: 0 requests per day on Free Tier). Please upgrade your tier at https://ai.dev/rate-limit."
   },
   "B09VDN3T3D": {
-    "rendered_at_epoch": 1796540487,
-    "rendered_at_iso": "2026-12-06T07:01:27Z",
+    "rendered_at_epoch": 1796542410,
+    "rendered_at_iso": "2026-12-06T07:33:30Z",
     "title": "Portronics Power Bank 10000mAh 22.5W Fast Charging",
     "languages": [
       "hi",
@@ -225,6 +231,9 @@
     "video_files": [
       "bharatbazaro_B09VDN3T3D_hi.mp4",
       "bharatbazaro_B09VDN3T3D_en.mp4"
-    ]
+    ],
+    "video_engine": "Clean Studio Motion Fallback (Direct AI Video unavailable)",
+    "product_source": "Cached Real Product Photo",
+    "api_notes": "gemini-omni-1.2-flash HTTP 429: Rate limit exceeded for model gemini-omni-1.2-flash (limit: 0 requests per day on Free Tier). Please upgrade your tier at https://ai.dev/rate-limit."
   }
 }
