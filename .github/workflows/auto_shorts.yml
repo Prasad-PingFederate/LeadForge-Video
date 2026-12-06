@@ -48,7 +48,7 @@ jobs:
       - name: Install Python Dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install --upgrade requests pillow numpy opencv-python-headless "edge-tts>=6.1.12" gtts imageio-ffmpeg google-api-python-client google-auth google-auth-oauthlib
+          pip install --upgrade requests pillow "edge-tts>=6.1.12" gtts imageio-ffmpeg google-api-python-client google-auth google-auth-oauthlib
 
       - name: Render Daily Hindi + English Deal Shorts (3 Hindi + 3 English)
         env:
