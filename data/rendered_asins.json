@@ -235,5 +235,50 @@
     "video_engine": "Clean Studio Motion Fallback (Direct AI Video unavailable)",
     "product_source": "Cached Real Product Photo",
     "api_notes": "gemini-omni-1.2-flash HTTP 429: Rate limit exceeded for model gemini-omni-1.2-flash (limit: 0 requests per day on Free Tier). Please upgrade your tier at https://ai.dev/rate-limit."
+  },
+  "B002MPPTB8": {
+    "rendered_at_epoch": 1796549065,
+    "rendered_at_iso": "2026-12-06T09:24:25Z",
+    "title": "Hawkins Futura Hard Anodised Pressure Cooker 3L",
+    "languages": [
+      "hi"
+    ],
+    "video_file": "bharatbazaro_B002MPPTB8_hi.mp4",
+    "video_files": [
+      "bharatbazaro_B002MPPTB8_hi.mp4"
+    ],
+    "video_engine": "Direct AI Video (gemini-omni-1.2-flash 8s 720p)",
+    "product_source": "Bing Verified Product Photo",
+    "api_notes": "vinthony/SadTalker: The current space is in the invalid state: BUILD_ERROR. Please contact the owner to fix this.; HF Lightricks/LTX-Video: ; Spent $0.56 (Monthly: $0.56/$1.18 ≈ ₹48/₹101)"
+  },
+  "B09NVPSCQT": {
+    "rendered_at_epoch": 1796549220,
+    "rendered_at_iso": "2026-12-06T09:27:00Z",
+    "title": "Noise Buds VS102 Wireless Earbuds 50H Playtime",
+    "languages": [
+      "hi"
+    ],
+    "video_file": "bharatbazaro_B09NVPSCQT_hi.mp4",
+    "video_files": [
+      "bharatbazaro_B09NVPSCQT_hi.mp4"
+    ],
+    "video_engine": "Clean Studio Motion Fallback (Direct AI Video unavailable)",
+    "product_source": "Amazon India Live",
+    "api_notes": "vinthony/SadTalker: The current space is in the invalid state: BUILD_ERROR. Please contact the owner to fix this.; HF Lightricks/LTX-Video: ; gemini-omni-1.2-flash HTTP 429: Your project is temporarily rate-limited to prevent exceeding its monthly spending cap. Please raise your project spend cap or wait before retrying."
+  },
+  "B0C7QS9M3W": {
+    "rendered_at_epoch": 1796549382,
+    "rendered_at_iso": "2026-12-06T09:29:42Z",
+    "title": "boAt Airdopes 141 ANC TWS Earbuds 42H Playback",
+    "languages": [
+      "en"
+    ],
+    "video_file": "bharatbazaro_B0C7QS9M3W_en.mp4",
+    "video_files": [
+      "bharatbazaro_B0C7QS9M3W_en.mp4"
+    ],
+    "video_engine": "Direct AI Video (gemini-omni-1.2-flash 8s 720p)",
+    "product_source": "Bing Verified Product Photo",
+    "api_notes": "vinthony/SadTalker: The current space is in the invalid state: BUILD_ERROR. Please contact the owner to fix this.; HF Lightricks/LTX-Video: ; Spent $0.56 (Monthly: $1.12/$1.18 ≈ ₹96/₹101)"
   }
 }
