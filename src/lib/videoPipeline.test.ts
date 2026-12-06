@@ -3,13 +3,20 @@ import assert from 'node:assert/strict';
 import {
   aspectToResolution,
   buildDeterministicScript,
+  buildDeterministicSocialMetadata,
   buildStoryboardScenes,
   buildSubtitles,
+  computeDuckedBgmVolume,
+  computeSubtitleAnimationFrame,
+  computeTransitionTransform,
+  DEFAULT_BRAND_DOMAIN,
   DEFAULT_VIDEO_PARAMS,
   estimateVoiceoverDuration,
   extractDeterministicTerms,
   formatSrtTimestamp,
+  getVisualFxTheme,
   isTaskBusy,
+  normalizeBrandWatermark,
   parseSettingsPreset,
   splitScriptSentences,
   validateVideoParams,
@@ -43,11 +50,11 @@ test('validateVideoParams rejects empty subject+script and flags matching subtit
   assert.equal(contrastRes.warnings.length, 1);
 });
 
-test('splitScriptSentences strips pause tags and splits English and CJK punctuation', () => {
-  const sentences = splitScriptSentences('Hello world! [pause: 2s] How are you? 这是测试。下一句！');
+test('splitScriptSentences strips pause tags, preserves decimals/domains, and splits English and CJK punctuation', () => {
+  const sentences = splitScriptSentences('Hello world! [pause: 2s] Grab 1.8 Litre kettle rated 4.1 stars on bharatbazaro.com today. 这是测试。下一句！');
   assert.equal(sentences.length, 4);
   assert.equal(sentences[0], 'Hello world!');
-  assert.equal(sentences[1], 'How are you?');
+  assert.equal(sentences[1], 'Grab 1.8 Litre kettle rated 4.1 stars on bharatbazaro.com today.');
   assert.equal(sentences[2], '这是测试。');
   assert.equal(sentences[3], '下一句！');
 });
@@ -98,4 +105,41 @@ test('task busy guard and settings preset validation work safely', () => {
   assert.deepEqual(validPreset, { video_aspect: '16:9', font_size: 72 });
   assert.equal(parseSettingsPreset('not-json'), null);
   assert.equal(parseSettingsPreset(JSON.stringify({ unrelated: true })), null);
+});
+
+test('bharatbazaro.com branding defaults and social metadata are properly normalized', () => {
+  assert.equal(DEFAULT_VIDEO_PARAMS.brand_watermark_enabled, true);
+  assert.equal(DEFAULT_VIDEO_PARAMS.brand_watermark_text, DEFAULT_BRAND_DOMAIN);
+  assert.equal(normalizeBrandWatermark('   '), 'bharatbazaro.com');
+  assert.equal(normalizeBrandWatermark('bharatbazaro.com'), 'bharatbazaro.com');
+
+  const meta = buildDeterministicSocialMetadata('Best Kitchen Deal', 'youtube');
+  assert.ok(meta.caption.includes('bharatbazaro.com'));
+  assert.ok(meta.hashtags.includes('#bharatbazaro'));
+});
+
+test('visual FX transitions, kinetic subtitle animation, and BGM auto-ducking compute cleanly', () => {
+  const slideStart = computeTransitionTransform('SlideIn', 1, 0, 3, 360, 640);
+  const slideMid = computeTransitionTransform('SlideIn', 1, 0.5, 3, 360, 640);
+  assert.ok(slideStart.translateX > slideMid.translateX);
+  assert.equal(slideMid.translateX, 0);
+
+  const shuffle1 = computeTransitionTransform('Shuffle', 1, 0.1, 3, 360, 640);
+  const shuffle2 = computeTransitionTransform('Shuffle', 2, 0.1, 3, 360, 640);
+  assert.notEqual(shuffle1.effectiveMode, shuffle2.effectiveMode);
+
+  const karaoke = computeSubtitleAnimationFrame('karaoke_glow', 0.55, 'Shop smart on bharatbazaro.com');
+  assert.equal(karaoke.highlightWordIndex, 2);
+
+  const springStart = computeSubtitleAnimationFrame('pop_spring', 0.05, 'Hello world');
+  const springSettled = computeSubtitleAnimationFrame('pop_spring', 0.6, 'Hello world');
+  assert.ok(springStart.scale < springSettled.scale);
+  assert.equal(springSettled.scale, 1);
+
+  assert.equal(computeDuckedBgmVolume(0.4, true, true), 0.14);
+  assert.equal(computeDuckedBgmVolume(0.4, false, true), 0.4);
+  assert.equal(computeDuckedBgmVolume(0.4, true, false), 0.4);
+
+  const dealTheme = getVisualFxTheme('vibrant_deal');
+  assert.ok(dealTheme.badgeAccent.startsWith('#'));
 });

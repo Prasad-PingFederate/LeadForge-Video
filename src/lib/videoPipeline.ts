@@ -3,11 +3,16 @@ import {
   TASK_STATE_FAILED,
   TASK_STATE_PROCESSING,
   type StoryboardScene,
+  type SubtitleAnimation,
   type SubtitleCue,
   type VideoAspect,
   type VideoParams,
   type VideoTaskRecord,
+  type VideoTransitionMode,
+  type VisualFxPreset,
 } from './types';
+
+export const DEFAULT_BRAND_DOMAIN = 'bharatbazaro.com';
 
 export const DEFAULT_SCRIPT_SYSTEM_PROMPT = `# Role: Video Script Generator
 
@@ -30,14 +35,14 @@ export const DEFAULT_SUBTITLE_SETTINGS = {
   subtitle_position: 'bottom' as const,
   custom_position: 70,
   subtitle_display_mode: 'sentence' as const,
-  subtitle_animation: 'none' as const,
+  subtitle_animation: 'pop_spring' as const,
   text_fore_color: '#FFFFFF',
   font_size: 60,
   stroke_color: '#000000',
   stroke_width: 1.5,
   subtitle_background_enabled: true,
   text_background_color: '#000000',
-  rounded_subtitle_background: false,
+  rounded_subtitle_background: true,
 };
 
 export const DEFAULT_VIDEO_PARAMS: VideoParams = {
@@ -52,7 +57,7 @@ export const DEFAULT_VIDEO_PARAMS: VideoParams = {
   video_source: 'pexels',
   video_concat_mode: 'random',
   match_materials_to_script: false,
-  video_transition_mode: 'None',
+  video_transition_mode: 'FadeIn',
   video_aspect: '9:16',
   video_fit_mode: 'cover',
   image_motion: 'zoom',
@@ -61,16 +66,26 @@ export const DEFAULT_VIDEO_PARAMS: VideoParams = {
   video_count: 1,
   video_codec: 'default',
 
+  brand_watermark_enabled: true,
+  brand_watermark_text: DEFAULT_BRAND_DOMAIN,
+  visual_fx_preset: 'cinematic',
+  fx_particles_enabled: true,
+  fx_audio_visualizer_enabled: true,
+  fx_vignette_enabled: true,
+
   voice_mode: 'tts',
-  tts_server: 'azure-tts-v1',
-  voice_name: 'en-US-AvaNeural-Female',
+  tts_server: 'gemini-3.8-flash-tts',
+  voice_name: 'Kore',
+  voice_style: 'Energetic, persuasive deal showcase host with crisp pacing',
   voice_volume: 1.0,
   voice_rate: 1.0,
   custom_audio_file: '',
 
   bgm_type: 'random',
   bgm_file: '',
-  bgm_volume: 0.2,
+  bgm_volume: 0.25,
+  audio_auto_ducking: true,
+  audio_transition_sfx: true,
 
   ...DEFAULT_SUBTITLE_SETTINGS,
 };
@@ -92,6 +107,217 @@ const SCENE_PALETTES: Array<{ gradient: [string, string]; accent: string }> = [
   { gradient: ['#172554', '#0e7490'], accent: '#22d3ee' },
 ];
 
+export interface VisualFxTheme {
+  tintOverlay: string;
+  vignetteStrength: number;
+  sheenColor: string;
+  particleColor: string;
+  badgeAccent: string;
+  highlightColor: string;
+}
+
+export function getVisualFxTheme(preset: VisualFxPreset): VisualFxTheme {
+  switch (preset) {
+    case 'vibrant_deal':
+      return {
+        tintOverlay: 'rgba(234, 88, 12, 0.14)',
+        vignetteStrength: 0.52,
+        sheenColor: 'rgba(251, 191, 36, 0.22)',
+        particleColor: '#fbbf24',
+        badgeAccent: '#f97316',
+        highlightColor: '#fde047',
+      };
+    case 'neon_pulse':
+      return {
+        tintOverlay: 'rgba(139, 92, 246, 0.18)',
+        vignetteStrength: 0.58,
+        sheenColor: 'rgba(34, 211, 238, 0.22)',
+        particleColor: '#38bdf8',
+        badgeAccent: '#22d3ee',
+        highlightColor: '#67e8f9',
+      };
+    case 'editorial_warm':
+      return {
+        tintOverlay: 'rgba(180, 83, 9, 0.14)',
+        vignetteStrength: 0.48,
+        sheenColor: 'rgba(253, 230, 138, 0.18)',
+        particleColor: '#fed7aa',
+        badgeAccent: '#f59e0b',
+        highlightColor: '#fcd34d',
+      };
+    case 'clean_studio':
+      return {
+        tintOverlay: 'rgba(15, 23, 42, 0.04)',
+        vignetteStrength: 0.28,
+        sheenColor: 'rgba(255, 255, 255, 0.14)',
+        particleColor: '#e2e8f0',
+        badgeAccent: '#ff4b4b',
+        highlightColor: '#fbbf24',
+      };
+    case 'cinematic':
+    default:
+      return {
+        tintOverlay: 'rgba(14, 116, 144, 0.14)',
+        vignetteStrength: 0.56,
+        sheenColor: 'rgba(56, 189, 248, 0.18)',
+        particleColor: '#7dd3fc',
+        badgeAccent: '#ff4b4b',
+        highlightColor: '#facc15',
+      };
+  }
+}
+
+export function normalizeBrandWatermark(text?: string): string {
+  const cleaned = (text || '').trim();
+  return cleaned || DEFAULT_BRAND_DOMAIN;
+}
+
+export function easeOutCubic(t: number): number {
+  const clamped = Math.max(0, Math.min(1, t));
+  return 1 - Math.pow(1 - clamped, 3);
+}
+
+export function computeTransitionTransform(
+  mode: VideoTransitionMode,
+  sceneIndex: number,
+  sceneProgress: number,
+  sceneDurationSec: number,
+  width: number,
+  height: number
+): {
+  opacity: number;
+  translateX: number;
+  translateY: number;
+  scale: number;
+  effectiveMode: Exclude<VideoTransitionMode, 'Shuffle'>;
+} {
+  const shuffleModes: Array<Exclude<VideoTransitionMode, 'Shuffle' | 'None'>> = [
+    'FadeIn',
+    'SlideIn',
+    'ZoomIn',
+    'FadeOut',
+    'SlideOut',
+    'ZoomOut',
+  ];
+  const effectiveMode: Exclude<VideoTransitionMode, 'Shuffle'> =
+    mode === 'Shuffle'
+      ? shuffleModes[Math.max(0, sceneIndex - 1) % shuffleModes.length]
+      : mode;
+
+  const transitionFraction = Math.min(0.32, 0.55 / Math.max(0.8, sceneDurationSec));
+  const enterT = transitionFraction > 0 ? Math.min(1, sceneProgress / transitionFraction) : 1;
+  const exitT =
+    transitionFraction > 0
+      ? Math.min(1, Math.max(0, (1 - sceneProgress) / transitionFraction))
+      : 1;
+  const easedEnter = easeOutCubic(enterT);
+  const easedExit = easeOutCubic(exitT);
+
+  switch (effectiveMode) {
+    case 'FadeIn':
+      return { opacity: easedEnter, translateX: 0, translateY: 0, scale: 1, effectiveMode };
+    case 'FadeOut':
+      return { opacity: easedExit, translateX: 0, translateY: 0, scale: 1, effectiveMode };
+    case 'SlideIn':
+      return {
+        opacity: Math.min(1, 0.35 + easedEnter * 0.65),
+        translateX: (1 - easedEnter) * width * 0.24,
+        translateY: 0,
+        scale: 1,
+        effectiveMode,
+      };
+    case 'SlideOut':
+      return {
+        opacity: Math.min(1, 0.35 + easedExit * 0.65),
+        translateX: -(1 - easedExit) * width * 0.24,
+        translateY: 0,
+        scale: 1,
+        effectiveMode,
+      };
+    case 'ZoomIn':
+      return {
+        opacity: Math.min(1, 0.4 + easedEnter * 0.6),
+        translateX: 0,
+        translateY: 0,
+        scale: 0.88 + easedEnter * 0.12,
+        effectiveMode,
+      };
+    case 'ZoomOut':
+      return {
+        opacity: Math.min(1, 0.4 + easedExit * 0.6),
+        translateX: 0,
+        translateY: (1 - easedExit) * height * 0.04,
+        scale: 1 + (1 - easedExit) * 0.14,
+        effectiveMode,
+      };
+    case 'None':
+    default:
+      return { opacity: 1, translateX: 0, translateY: 0, scale: 1, effectiveMode: 'None' };
+  }
+}
+
+export function computeSubtitleAnimationFrame(
+  animation: SubtitleAnimation,
+  cueProgress: number,
+  text: string
+): {
+  scale: number;
+  translateY: number;
+  opacity: number;
+  highlightWordIndex: number;
+} {
+  const p = Math.max(0, Math.min(1, cueProgress));
+  const words = text.trim().split(/\s+/).filter(Boolean);
+
+  if (animation === 'pop_spring') {
+    const enter = Math.min(1, p / 0.22);
+    // Elastic overshoot curve: 0.8 -> 1.07 -> 1.0
+    const scale =
+      enter < 0.65
+        ? 0.82 + (enter / 0.65) * 0.25
+        : 1.07 - ((enter - 0.65) / 0.35) * 0.07;
+    return {
+      scale: Math.round(scale * 1000) / 1000,
+      translateY: (1 - easeOutCubic(enter)) * 10,
+      opacity: Math.min(1, enter * 1.4),
+      highlightWordIndex: -1,
+    };
+  }
+
+  if (animation === 'slide_up') {
+    const enter = easeOutCubic(Math.min(1, p / 0.25));
+    return {
+      scale: 1,
+      translateY: (1 - enter) * 20,
+      opacity: enter,
+      highlightWordIndex: -1,
+    };
+  }
+
+  if (animation === 'karaoke_glow') {
+    const idx = words.length > 0 ? Math.min(words.length - 1, Math.floor(p * words.length)) : -1;
+    const enter = easeOutCubic(Math.min(1, p / 0.18));
+    return {
+      scale: 0.96 + enter * 0.04,
+      translateY: 0,
+      opacity: Math.min(1, 0.5 + enter * 0.5),
+      highlightWordIndex: idx,
+    };
+  }
+
+  return { scale: 1, translateY: 0, opacity: 1, highlightWordIndex: -1 };
+}
+
+export function computeDuckedBgmVolume(
+  baseVolume: number,
+  isVoiceActive: boolean,
+  autoDucking: boolean
+): number {
+  const safeBase = Math.max(0, Math.min(1, Number.isFinite(baseVolume) ? baseVolume : 0.25));
+  if (!autoDucking || !isVoiceActive) return safeBase;
+  return Math.round(safeBase * 0.35 * 1000) / 1000;
+}
+
 export function aspectToResolution(aspect: VideoAspect): { width: number; height: number } {
   switch (aspect) {
     case '16:9':
@@ -104,7 +330,21 @@ export function aspectToResolution(aspect: VideoAspect): { width: number; height
   }
 }
 
-export function validateVideoParams(params: Pick<VideoParams, 'video_subject' | 'video_script' | 'video_clip_duration' | 'video_count' | 'font_size' | 'stroke_width' | 'subtitle_enabled' | 'subtitle_background_enabled' | 'text_fore_color' | 'text_background_color'>): {
+export function validateVideoParams(
+  params: Pick<
+    VideoParams,
+    | 'video_subject'
+    | 'video_script'
+    | 'video_clip_duration'
+    | 'video_count'
+    | 'font_size'
+    | 'stroke_width'
+    | 'subtitle_enabled'
+    | 'subtitle_background_enabled'
+    | 'text_fore_color'
+    | 'text_background_color'
+  >
+): {
   valid: boolean;
   errors: string[];
   warnings: string[];
@@ -144,19 +384,21 @@ export function splitScriptSentences(script: string): string[] {
   const cleaned = script.replace(/\[(pause|silence|停顿)\s*:\s*[\d.]+s?\]/gi, ' ').trim();
   if (!cleaned) return [];
   const rawParts = cleaned
-    .split(/(?<=[.!?。！？；;।\n])\s*/u)
+    .split(/(?<=[!?;])\s+|(?<=\.)\s+|(?<=[。！？；।])\s*|\n+/u)
     .map((part) => part.trim())
     .filter((part) => part.length > 0);
   return rawParts.length > 0 ? rawParts : [cleaned];
 }
 
-export function estimateVoiceoverDuration(script: string, rate = 1.0): { minSec: number; maxSec: number; estimatedSec: number } {
+export function estimateVoiceoverDuration(
+  script: string,
+  rate = 1.0
+): { minSec: number; maxSec: number; estimatedSec: number } {
   const safeRate = Math.max(0.5, Math.min(2.0, Number.isFinite(rate) ? rate : 1.0));
   const cleaned = script.trim();
   if (!cleaned) {
     return { minSec: 0, maxSec: 0, estimatedSec: 0 };
   }
-  // Handle both CJK characters and whitespace-separated words
   const cjkCount = (cleaned.match(/[\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]/g) || []).length;
   const nonCjkWords = cleaned
     .replace(/[\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]/g, ' ')
@@ -184,21 +426,26 @@ export function formatSrtTimestamp(seconds: number): string {
 export function buildSubtitles(
   script: string,
   voiceRate = 1.0,
-  displayMode: 'sentence' | 'word_by_word' = 'sentence'
+  displayMode: 'sentence' | 'word_by_word' = 'sentence',
+  targetDurationSec?: number
 ): { cues: SubtitleCue[]; srt: string; durationSec: number } {
   const sentences = splitScriptSentences(script);
   if (sentences.length === 0) {
     return { cues: [], srt: '', durationSec: 0 };
   }
 
-  const { estimatedSec } = estimateVoiceoverDuration(script, voiceRate);
+  const estimatedSec =
+    targetDurationSec && Number.isFinite(targetDurationSec) && targetDurationSec >= 2
+      ? targetDurationSec
+      : estimateVoiceoverDuration(script, voiceRate).estimatedSec;
+
   const totalWeight = sentences.reduce((acc, s) => acc + Math.max(4, s.length), 0);
   const cues: SubtitleCue[] = [];
   let cursor = 0;
 
   for (const sentence of sentences) {
     const share = (Math.max(4, sentence.length) / totalWeight) * estimatedSec;
-    const sentenceDur = Math.max(1.2, Math.round(share * 100) / 100);
+    const sentenceDur = Math.max(1.0, Math.round(share * 100) / 100);
 
     if (displayMode === 'word_by_word') {
       const words = sentence.split(/\s+/).filter(Boolean);
@@ -238,7 +485,7 @@ export function buildDeterministicScript(subject: string, language = '', paragra
     const templates = [
       `${topic}正在悄然改变我们的日常节奏。过去需要耗费数小时才能完成的任务，如今借助智能工具几分钟就能高效落地。`,
       `真正带来差距的并不是复杂的理论，而是每天都能用得上的小改变。从清晨的效率规划到晚间的灵感创作，精准的自动化让注意力回到真正重要的事情上。`,
-      `现在就开始尝试一个简单场景，把重复工作交给系统，把创造力留给自己。抓住趋势的人，总能先一步看见更高效的生活方式。`,
+      `现在就开始尝试一个简单场景，把重复工作交给系统，把创造力留给自己。更多精选好物与实用推荐，尽在 bharatbazaro.com。`,
     ];
     return Array.from({ length: count }, (_, i) => templates[i % templates.length]).join('\n\n');
   }
@@ -247,7 +494,7 @@ export function buildDeterministicScript(subject: string, language = '', paragra
     const templates = [
       `${topic} आज हर स्मार्ट यूज़र की पहली पसंद बन रहा है। कम समय और बेहतर क्वालिटी के साथ यह रोज़मर्रा के काम को पहले से कहीं आसान बना देता है।`,
       `इसकी सबसे बड़ी खासियत है भरोसेमंद परफॉर्मेंस और शानदार वैल्यू। सही समय पर सही चुनाव करने से आपका समय और पैसा दोनों बचते हैं।`,
-      `अगर आप भी अपग्रेड करने की सोच रहे हैं, तो इस मौके को हाथ से न जाने दें। अभी चेक करें और स्मार्ट शॉपिंग का फायदा उठाएँ।`,
+      `अगर आप भी अपग्रेड करने की सोच रहे हैं, तो इस मौके को हाथ से न जाने दें। अभी bharatbazaro.com पर चेक करें और स्मार्ट शॉपिंग का फायदा उठाएँ।`,
     ];
     return Array.from({ length: count }, (_, i) => templates[i % templates.length]).join('\n\n');
   }
@@ -255,7 +502,7 @@ export function buildDeterministicScript(subject: string, language = '', paragra
   const templates = [
     `${topic} is reshaping how we work, create, and make decisions every single day. Tasks that once took hours of manual effort now happen in seconds with smarter workflows.`,
     `What makes the biggest difference is not complex theory, but small practical upgrades you feel right away. From faster morning routines to clearer creative focus, intelligent tools free up time for what matters most.`,
-    `Start with one everyday habit today and let automation handle the repetitive steps. The people who adapt early turn new technology into a quiet, lasting advantage.`,
+    `Start with one everyday upgrade today and discover handpicked finds on bharatbazaro.com before the best offers sell out.`,
   ];
   return Array.from({ length: count }, (_, i) => templates[i % templates.length]).join('\n\n');
 }
@@ -335,10 +582,10 @@ export function buildDeterministicSocialMetadata(subject: string, platform = 'ti
   const title = cleanSubject.length > 72 ? `${cleanSubject.slice(0, 69)}...` : cleanSubject;
   const words = extractDeterministicTerms(cleanSubject, '', 3).map((w) => `#${w.replace(/[^a-z0-9]/gi, '')}`);
   const platformTag = platform === 'youtube' ? '#shorts' : platform === 'instagram' ? '#reels' : '#fyp';
-  const hashtags = Array.from(new Set([platformTag, '#moneyprinterturbo', ...words, '#viral'])).slice(0, 5);
+  const hashtags = Array.from(new Set([platformTag, '#bharatbazaro', ...words, '#deals'])).slice(0, 5);
   return {
     title,
-    caption: `${cleanSubject} — Watch till the end and save for later.`,
+    caption: `${cleanSubject} — Watch till the end and explore more at ${DEFAULT_BRAND_DOMAIN}.`,
     hashtags,
   };
 }

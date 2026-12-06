@@ -12,10 +12,17 @@ export type VideoTransitionMode =
   | 'ZoomIn'
   | 'ZoomOut';
 
+export type VisualFxPreset =
+  | 'cinematic'
+  | 'vibrant_deal'
+  | 'neon_pulse'
+  | 'editorial_warm'
+  | 'clean_studio';
+
 export type VoiceMode = 'tts' | 'upload' | 'none';
 export type SubtitlePosition = 'top' | 'center' | 'bottom' | 'two_thirds_bottom' | 'custom';
 export type SubtitleDisplayMode = 'sentence' | 'word_by_word';
-export type SubtitleAnimation = 'none' | 'pop_spring';
+export type SubtitleAnimation = 'none' | 'pop_spring' | 'karaoke_glow' | 'slide_up';
 
 export const TASK_STATE_FAILED = -1;
 export const TASK_STATE_COMPLETE = 1;
@@ -47,9 +54,17 @@ export interface VideoParams {
   video_count: number;
   video_codec: string;
 
+  brand_watermark_enabled: boolean;
+  brand_watermark_text: string;
+  visual_fx_preset: VisualFxPreset;
+  fx_particles_enabled: boolean;
+  fx_audio_visualizer_enabled: boolean;
+  fx_vignette_enabled: boolean;
+
   voice_mode: VoiceMode;
   tts_server: string;
   voice_name: string;
+  voice_style: string;
   voice_volume: number;
   voice_rate: number;
   custom_audio_file: string;
@@ -57,6 +72,8 @@ export interface VideoParams {
   bgm_type: string;
   bgm_file: string;
   bgm_volume: number;
+  audio_auto_ducking: boolean;
+  audio_transition_sfx: boolean;
 
   subtitle_enabled: boolean;
   font_name: string;
@@ -134,6 +151,9 @@ export interface VideoTaskRecord {
   duration_sec: number;
   resolution: { width: number; height: number };
   bgm_track: string | null;
+  tts_audio_url?: string | null;
+  tts_model_used?: string | null;
+  tts_notice?: string | null;
   subtitles: SubtitleCue[];
   srt_content: string;
   scenes: StoryboardScene[];
@@ -152,6 +172,7 @@ export interface VoiceOption {
   name: string;
   gender: 'Male' | 'Female';
   label: string;
+  provider?: 'gemini' | 'azure';
 }
 
 export interface BgmFileInfo {

@@ -2,7 +2,15 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import express, { type Request, type Response, type Router } from 'express';
-import { GoogleGenAI } from '@google/genai';
+import {
+  GEMINI_PREBUILT_VOICES,
+  GEMINI_TEXT_MODEL,
+  generateScriptWithGemini,
+  generateSpeechWithGemini,
+  generateTermsWithGemini,
+  isGeminiConfigured,
+  isGeminiTtsServer,
+} from './gemini.ts';
 import {
   TASK_STATE_COMPLETE,
   TASK_STATE_FAILED,
@@ -21,9 +29,11 @@ import {
   buildDeterministicSocialMetadata,
   buildStoryboardScenes,
   buildSubtitles,
+  DEFAULT_BRAND_DOMAIN,
   DEFAULT_VIDEO_PARAMS,
   extractDeterministicTerms,
   isTaskBusy,
+  normalizeBrandWatermark,
   validateVideoParams,
 } from '../src/lib/videoPipeline.ts';
 
@@ -33,18 +43,19 @@ const FONTS_DIR = path.join(ROOT_DIR, 'resource', 'fonts');
 const DATA_DIR = path.join(ROOT_DIR, 'data');
 
 const tasksMap = new Map<string, VideoTaskRecord>();
+const taskAudioMap = new Map<string, { buffer: Buffer; mimeType: string }>();
 const taskOrder: string[] = [];
 
 const runtimeSettings: RuntimeSettings = {
-  llm_provider: process.env.GEMINI_API_KEY ? 'gemini' : 'moonshot',
-  llm_model: process.env.GEMINI_API_KEY ? 'gemini-4-hydrogen' : 'kimi-k2',
+  llm_provider: isGeminiConfigured() ? 'gemini' : 'moonshot',
+  llm_model: isGeminiConfigured() ? GEMINI_TEXT_MODEL : 'kimi-k2',
   subtitle_provider: 'edge',
   video_codec: 'libx264',
   max_concurrent_tasks: 5,
   material_concurrency: 2,
   hide_log: false,
   provider_status: {
-    gemini_configured: Boolean(process.env.GEMINI_API_KEY),
+    gemini_configured: isGeminiConfigured(),
     openai_configured: Boolean(process.env.OPENAI_API_KEY),
     pexels_configured: Boolean(process.env.PEXELS_API_KEY),
     pixabay_configured: Boolean(process.env.PIXABAY_API_KEY),
@@ -86,26 +97,34 @@ function listFontFiles(): string[] {
 }
 
 function loadVoices(): VoiceOption[] {
+  const geminiVoices: VoiceOption[] = GEMINI_PREBUILT_VOICES.map((v) => ({
+    ...v,
+    provider: 'gemini' as const,
+  }));
+
   const voiceFile = path.join(DATA_DIR, 'azure_voices.json');
   try {
     const raw = JSON.parse(fs.readFileSync(voiceFile, 'utf-8')) as Array<{
       name: string;
       gender: 'Male' | 'Female';
     }>;
-    return raw.map((v) => ({
+    const azureVoices: VoiceOption[] = raw.map((v) => ({
       name: `${v.name}-${v.gender}`,
       gender: v.gender,
       label: `${v.name.replace('Neural', '')}-${v.gender}`,
+      provider: 'azure' as const,
     }));
+    return [...geminiVoices, ...azureVoices];
   } catch {
     return [
-      { name: 'en-US-AvaNeural-Female', gender: 'Female', label: 'en-US-Ava-Female' },
-      { name: 'en-US-AndrewNeural-Male', gender: 'Male', label: 'en-US-Andrew-Male' },
-      { name: 'zh-CN-XiaoxiaoNeural-Female', gender: 'Female', label: 'zh-CN-Xiaoxiao-Female' },
-      { name: 'hi-IN-SwaraNeural-Female', gender: 'Female', label: 'hi-IN-Swara-Female' },
-      { name: 'hi-IN-MadhurNeural-Male', gender: 'Male', label: 'hi-IN-Madhur-Male' },
-      { name: 'en-IN-PrabhatNeural-Male', gender: 'Male', label: 'en-IN-Prabhat-Male' },
-      { name: 'en-IN-NeerjaNeural-Female', gender: 'Female', label: 'en-IN-Neerja-Female' },
+      ...geminiVoices,
+      { name: 'en-US-AvaNeural-Female', gender: 'Female', label: 'en-US-Ava-Female', provider: 'azure' },
+      { name: 'en-US-AndrewNeural-Male', gender: 'Male', label: 'en-US-Andrew-Male', provider: 'azure' },
+      { name: 'zh-CN-XiaoxiaoNeural-Female', gender: 'Female', label: 'zh-CN-Xiaoxiao-Female', provider: 'azure' },
+      { name: 'hi-IN-SwaraNeural-Female', gender: 'Female', label: 'hi-IN-Swara-Female', provider: 'azure' },
+      { name: 'hi-IN-MadhurNeural-Male', gender: 'Male', label: 'hi-IN-Madhur-Male', provider: 'azure' },
+      { name: 'en-IN-PrabhatNeural-Male', gender: 'Male', label: 'en-IN-Prabhat-Male', provider: 'azure' },
+      { name: 'en-IN-NeerjaNeural-Female', gender: 'Female', label: 'en-IN-Neerja-Female', provider: 'azure' },
     ];
   }
 }
@@ -141,31 +160,20 @@ async function generateScriptWithOptionalGemini(
   customRequirements: string,
   systemPrompt: string
 ): Promise<string> {
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (apiKey) {
+  if (isGeminiConfigured()) {
     try {
-      const ai = new GoogleGenAI({ apiKey });
-      const prompt = [
-        `Video subject: ${subject}`,
-        `Paragraph count: ${paragraphNumber}`,
-        language ? `Language: ${language}` : 'Language: match the video subject language',
-        customRequirements ? `Extra requirements: ${customRequirements}` : '',
-        'Return only the raw narration script without markdown, headings, or speaker labels.',
-      ]
-        .filter(Boolean)
-        .join('\n');
-
-      const response = await ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
-        contents: prompt,
-        config: {
-          systemInstruction: systemPrompt || undefined,
-        },
-      });
-      const text = response.text?.trim();
-      if (text) return text;
+      return await generateScriptWithGemini(
+        subject,
+        language,
+        paragraphNumber,
+        customRequirements,
+        systemPrompt
+      );
     } catch (err) {
-      console.warn('[MoneyPrinterTurbo] Gemini script fallback activated:', err instanceof Error ? err.message : err);
+      console.warn(
+        '[MoneyPrinterTurbo] Gemini script fallback activated:',
+        err instanceof Error ? err.message : err
+      );
     }
   }
   return buildDeterministicScript(subject, language, paragraphNumber);
@@ -176,21 +184,14 @@ async function generateTermsWithOptionalGemini(
   script: string,
   amount: number
 ): Promise<string[]> {
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (apiKey) {
+  if (isGeminiConfigured()) {
     try {
-      const ai = new GoogleGenAI({ apiKey });
-      const response = await ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
-        contents: `Generate exactly ${amount} concise English stock-footage search keywords (1-3 words each) for this video.\nSubject: ${subject}\nScript: ${script}\nReturn ONLY a JSON array of strings.`,
-      });
-      const raw = (response.text || '').trim().replace(/^```json\s*/i, '').replace(/```$/i, '').trim();
-      const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed) && parsed.length > 0) {
-        return parsed.map((v) => String(v).trim()).filter(Boolean).slice(0, amount);
-      }
+      return await generateTermsWithGemini(subject, script, amount);
     } catch (err) {
-      console.warn('[MoneyPrinterTurbo] Gemini terms fallback activated:', err instanceof Error ? err.message : err);
+      console.warn(
+        '[MoneyPrinterTurbo] Gemini terms fallback activated:',
+        err instanceof Error ? err.message : err
+      );
     }
   }
   return extractDeterministicTerms(subject, script, amount);
@@ -218,7 +219,7 @@ function seedInitialTasks() {
   const featuredDeal = deals[0];
 
   const demoScript =
-    'Artificial intelligence is quietly transforming everyday routines from morning planning to creative studio work. Instead of spending hours on repetitive edits, creators can turn a single idea into narrated short-form stories in minutes. Start small, refine your pacing, and let smart tools handle the heavy lifting.';
+    'Artificial intelligence is quietly transforming everyday routines from morning planning to creative studio work. Instead of spending hours on repetitive edits, creators can turn a single idea into narrated short-form stories in minutes. Explore top curated picks and creator tools today at bharatbazaro.com.';
   const demoTerms = ['modern workspace', 'ai technology', 'coffee morning', 'video editing', 'city skyline'];
   const demoSubs = buildSubtitles(demoScript, 1.0, 'sentence');
   const demoScenes = buildStoryboardScenes(demoTerms, demoSubs.cues, demoSubs.durationSec, 3, 'random');
@@ -236,12 +237,19 @@ function seedInitialTasks() {
       video_script: demoScript,
       video_terms: demoTerms,
       video_aspect: '9:16',
+      brand_watermark_enabled: true,
+      brand_watermark_text: DEFAULT_BRAND_DOMAIN,
+      visual_fx_preset: 'cinematic',
+      video_transition_mode: 'FadeIn',
+      subtitle_animation: 'pop_spring',
     },
     script: demoScript,
     terms: demoTerms,
     duration_sec: demoSubs.durationSec,
     resolution: aspectToResolution('9:16'),
     bgm_track: sampleBgm1,
+    tts_audio_url: null,
+    tts_model_used: null,
     subtitles: demoSubs.cues,
     srt_content: demoSubs.srt,
     scenes: demoScenes,
@@ -253,7 +261,7 @@ function seedInitialTasks() {
   taskOrder.unshift(task1.task_id);
 
   if (featuredDeal) {
-    const dealScript = `${featuredDeal.title} is now at ${featuredDeal.discount}% OFF — grab it for just ₹${featuredDeal.price} instead of ₹${featuredDeal.mrp} and save ₹${featuredDeal.savings}. Rated ${featuredDeal.rating} stars by over ${featuredDeal.reviews.toLocaleString()} buyers. Tap the BharatBazaro VIP link in description before stock sells out.`;
+    const dealScript = `${featuredDeal.title} is now at ${featuredDeal.discount}% OFF — grab it for just ₹${featuredDeal.price} instead of ₹${featuredDeal.mrp} and save ₹${featuredDeal.savings}. Rated ${featuredDeal.rating} stars by over ${featuredDeal.reviews.toLocaleString()} buyers. Visit bharatbazaro.com now before stock sells out.`;
     const dealTerms = ['electric kettle', 'modern kitchen', 'boiling water', 'home deal', 'shopping'];
     const dealSubs = buildSubtitles(dealScript, 1.05, 'sentence');
     const dealScenes = buildStoryboardScenes(dealTerms, dealSubs.cues, dealSubs.durationSec, 3, 'sequential');
@@ -272,15 +280,23 @@ function seedInitialTasks() {
         video_terms: dealTerms,
         video_source: 'bharatbazaro',
         video_aspect: '9:16',
-        voice_name: featuredDeal.default_voice,
+        tts_server: 'gemini-3.8-flash-tts',
+        voice_name: 'Kore',
         bgm_type: 'preset',
         bgm_file: featuredDeal.bgm,
+        brand_watermark_enabled: true,
+        brand_watermark_text: DEFAULT_BRAND_DOMAIN,
+        visual_fx_preset: 'vibrant_deal',
+        video_transition_mode: 'SlideIn',
+        subtitle_animation: 'karaoke_glow',
       },
       script: dealScript,
       terms: dealTerms,
       duration_sec: dealSubs.durationSec,
       resolution: aspectToResolution('9:16'),
       bgm_track: featuredDeal.bgm || sampleBgm2,
+      tts_audio_url: null,
+      tts_model_used: null,
       subtitles: dealSubs.cues,
       srt_content: dealSubs.srt,
       scenes: dealScenes,
@@ -319,7 +335,7 @@ async function runTaskPipeline(taskId: string, stopAt: 'video' | 'audio' | 'subt
         task.params.custom_system_prompt
       ));
 
-    await new Promise((r) => setTimeout(r, 280));
+    await new Promise((r) => setTimeout(r, 220));
     update({ progress: 35, stage: 'extracting_terms', script });
 
     const terms =
@@ -327,13 +343,53 @@ async function runTaskPipeline(taskId: string, stopAt: 'video' | 'audio' | 'subt
         ? task.params.video_terms
         : await generateTermsWithOptionalGemini(task.params.video_subject, script, 5);
 
-    await new Promise((r) => setTimeout(r, 280));
+    await new Promise((r) => setTimeout(r, 220));
     update({ progress: 55, stage: 'synthesizing_audio', terms });
+
+    let ttsAudioUrl: string | null = null;
+    let ttsModelUsed: string | null = null;
+    let ttsNotice: string | null = null;
+    let synthesizedDurationSec: number | undefined;
+
+    if (
+      task.params.voice_mode === 'tts' &&
+      isGeminiTtsServer(task.params.tts_server) &&
+      isGeminiConfigured()
+    ) {
+      try {
+        const ttsResult = await generateSpeechWithGemini({
+          text: script,
+          ttsServer: task.params.tts_server,
+          voiceName: task.params.voice_name,
+          voiceStyle: task.params.voice_style,
+        });
+        taskAudioMap.set(taskId, {
+          buffer: ttsResult.wavBuffer,
+          mimeType: ttsResult.mimeType,
+        });
+        ttsAudioUrl = `/api/v1/tasks/${encodeURIComponent(taskId)}/audio`;
+        ttsModelUsed = `${ttsResult.model} (${ttsResult.voice})`;
+        if (ttsResult.durationSec >= 2) {
+          synthesizedDurationSec = ttsResult.durationSec;
+        }
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        console.warn('[MoneyPrinterTurbo] Gemini TTS synthesis notice:', msg);
+        ttsNotice = `Gemini TTS could not synthesize audio (${msg}). Preview plays with BGM and SFX.`;
+      }
+    } else if (
+      task.params.voice_mode === 'tts' &&
+      isGeminiTtsServer(task.params.tts_server) &&
+      !isGeminiConfigured()
+    ) {
+      ttsNotice = 'GEMINI_API_KEY is not configured in Secrets yet; add it to enable server-side Gemini 3.8 Flash TTS narration.';
+    }
 
     const { cues, srt, durationSec } = buildSubtitles(
       script,
       task.params.voice_rate,
-      task.params.subtitle_display_mode
+      task.params.subtitle_display_mode,
+      synthesizedDurationSec
     );
 
     if (stopAt === 'audio') {
@@ -342,17 +398,23 @@ async function runTaskPipeline(taskId: string, stopAt: 'video' | 'audio' | 'subt
         progress: 100,
         stage: 'completed',
         duration_sec: durationSec,
+        tts_audio_url: ttsAudioUrl,
+        tts_model_used: ttsModelUsed,
+        tts_notice: ttsNotice,
       });
       return;
     }
 
-    await new Promise((r) => setTimeout(r, 260));
+    await new Promise((r) => setTimeout(r, 220));
     update({
       progress: 75,
       stage: 'building_subtitles',
       subtitles: task.params.subtitle_enabled ? cues : [],
       srt_content: task.params.subtitle_enabled ? srt : '',
       duration_sec: durationSec,
+      tts_audio_url: ttsAudioUrl,
+      tts_model_used: ttsModelUsed,
+      tts_notice: ttsNotice,
     });
 
     if (stopAt === 'subtitle') {
@@ -360,7 +422,7 @@ async function runTaskPipeline(taskId: string, stopAt: 'video' | 'audio' | 'subt
       return;
     }
 
-    await new Promise((r) => setTimeout(r, 320));
+    await new Promise((r) => setTimeout(r, 240));
     const scenes = buildStoryboardScenes(
       terms,
       cues,
@@ -375,7 +437,7 @@ async function runTaskPipeline(taskId: string, stopAt: 'video' | 'audio' | 'subt
     );
 
     update({ progress: 92, stage: 'rendering_video', scenes, bgm_track: bgmTrack });
-    await new Promise((r) => setTimeout(r, 260));
+    await new Promise((r) => setTimeout(r, 220));
 
     const videos = Array.from({ length: Math.max(1, Math.min(5, task.params.video_count)) }, (_, i) =>
       `/api/v1/tasks/${taskId}/preview?variant=${i + 1}`
@@ -448,6 +510,105 @@ export function createApiRouter(): Router {
     return res.json(okResponse({ video_terms: terms }));
   });
 
+  router.post('/api/v1/tts/preview', async (req, res) => {
+    const text = String(req.body?.text || '').trim();
+    if (!text) {
+      return res.status(400).json({ status: 400, message: 'text is required for TTS preview', data: null });
+    }
+    if (!isGeminiConfigured()) {
+      return res.status(503).json({
+        status: 503,
+        message: 'GEMINI_API_KEY is not configured. Add your Gemini API key in AI Studio Settings > Secrets.',
+        data: null,
+      });
+    }
+
+    try {
+      const result = await generateSpeechWithGemini({
+        text: text.slice(0, 600),
+        ttsServer: String(req.body?.tts_server || 'gemini-3.8-flash-tts'),
+        voiceName: String(req.body?.voice_name || 'Kore'),
+        voiceStyle: String(req.body?.voice_style || ''),
+      });
+      res.setHeader('Content-Type', result.mimeType);
+      res.setHeader('X-Gemini-TTS-Model', result.model);
+      res.setHeader('X-Gemini-TTS-Voice', result.voice);
+      res.setHeader('X-Audio-Duration-Sec', String(result.durationSec));
+      return res.send(result.wavBuffer);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Gemini TTS preview failed';
+      return res.status(502).json({ status: 502, message: msg, data: null });
+    }
+  });
+
+  router.post('/api/v1/tasks/:taskId/synthesize-voice', async (req, res) => {
+    const taskId = req.params.taskId;
+    const task = tasksMap.get(taskId);
+    if (!task) {
+      return res.status(404).json({ status: 404, message: 'task not found', data: null });
+    }
+    if (!isGeminiConfigured()) {
+      return res.status(503).json({
+        status: 503,
+        message: 'GEMINI_API_KEY is not configured in Secrets.',
+        data: null,
+      });
+    }
+    try {
+      const result = await generateSpeechWithGemini({
+        text: task.script,
+        ttsServer: task.params.tts_server,
+        voiceName: task.params.voice_name,
+        voiceStyle: task.params.voice_style,
+      });
+      taskAudioMap.set(taskId, {
+        buffer: result.wavBuffer,
+        mimeType: result.mimeType,
+      });
+      const updatedDuration = result.durationSec >= 2 ? result.durationSec : task.duration_sec;
+      const syncedSubs = buildSubtitles(
+        task.script,
+        task.params.voice_rate,
+        task.params.subtitle_display_mode,
+        updatedDuration
+      );
+      const updatedScenes = buildStoryboardScenes(
+        task.terms,
+        syncedSubs.cues,
+        syncedSubs.durationSec,
+        task.params.video_clip_duration,
+        task.params.video_concat_mode
+      );
+
+      const updated: VideoTaskRecord = {
+        ...task,
+        duration_sec: syncedSubs.durationSec,
+        subtitles: task.params.subtitle_enabled ? syncedSubs.cues : [],
+        srt_content: task.params.subtitle_enabled ? syncedSubs.srt : '',
+        scenes: updatedScenes,
+        tts_audio_url: `/api/v1/tasks/${encodeURIComponent(taskId)}/audio?t=${Date.now()}`,
+        tts_model_used: `${result.model} (${result.voice})`,
+        tts_notice: null,
+        updated_at: new Date().toISOString(),
+      };
+      tasksMap.set(taskId, updated);
+      return res.json(okResponse(updated));
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Gemini TTS synthesis failed';
+      return res.status(502).json({ status: 502, message: msg, data: null });
+    }
+  });
+
+  router.get('/api/v1/tasks/:taskId/audio', (req, res) => {
+    const audio = taskAudioMap.get(req.params.taskId);
+    if (!audio) {
+      return res.status(404).json({ status: 404, message: 'synthesized audio not found', data: null });
+    }
+    res.setHeader('Content-Type', audio.mimeType);
+    res.setHeader('Cache-Control', 'no-store');
+    return res.send(audio.buffer);
+  });
+
   router.post('/api/v1/social-metadata', (req, res) => {
     const subject = String(req.body?.video_subject || '').trim();
     const platform = String(req.body?.platform || 'tiktok');
@@ -467,6 +628,11 @@ export function createApiRouter(): Router {
       ...DEFAULT_VIDEO_PARAMS,
       ...req.body,
       video_terms: normalizedTerms,
+      brand_watermark_enabled:
+        typeof req.body?.brand_watermark_enabled === 'boolean'
+          ? req.body.brand_watermark_enabled
+          : DEFAULT_VIDEO_PARAMS.brand_watermark_enabled,
+      brand_watermark_text: normalizeBrandWatermark(req.body?.brand_watermark_text),
       video_clip_duration: Number(req.body?.video_clip_duration ?? DEFAULT_VIDEO_PARAMS.video_clip_duration),
       video_count: Number(req.body?.video_count ?? DEFAULT_VIDEO_PARAMS.video_count),
       font_size: Number(req.body?.font_size ?? DEFAULT_VIDEO_PARAMS.font_size),
@@ -502,6 +668,9 @@ export function createApiRouter(): Router {
       duration_sec: 0,
       resolution: aspectToResolution(mergedParams.video_aspect),
       bgm_track: null,
+      tts_audio_url: null,
+      tts_model_used: null,
+      tts_notice: null,
       subtitles: [],
       srt_content: '',
       scenes: [],
@@ -551,6 +720,7 @@ export function createApiRouter(): Router {
       return res.status(409).json({ status: 409, message: 'task is still running', data: null });
     }
     tasksMap.delete(taskId);
+    taskAudioMap.delete(taskId);
     const idx = taskOrder.indexOf(taskId);
     if (idx !== -1) taskOrder.splice(idx, 1);
     return res.json(okResponse(null));
@@ -591,6 +761,7 @@ export function createApiRouter(): Router {
   });
 
   router.get('/api/v1/settings', (_req, res) => {
+    runtimeSettings.provider_status.gemini_configured = isGeminiConfigured();
     return res.json(okResponse(runtimeSettings));
   });
 

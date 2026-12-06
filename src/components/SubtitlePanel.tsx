@@ -1,7 +1,7 @@
 import { AlertTriangle, ChevronDown, RotateCcw } from 'lucide-react';
 import type { UILanguage } from '../lib/i18n';
 import { I18N } from '../lib/i18n';
-import type { SubtitleDisplayMode, SubtitlePosition, VideoParams } from '../lib/types';
+import type { SubtitleAnimation, SubtitleDisplayMode, SubtitlePosition, VideoParams } from '../lib/types';
 
 interface SubtitlePanelProps {
   lang: UILanguage;
@@ -112,6 +112,26 @@ export function SubtitlePanel({
               >
                 <option value="sentence">{t.displaySentence}</option>
                 <option value="word_by_word">{t.displayWordByWord}</option>
+              </select>
+              <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#555867]" />
+            </div>
+          </div>
+
+          <div>
+            <label htmlFor="subtitle-animation" className="block text-[13px] font-medium text-[#262730]">
+              {t.subtitleAnimation}
+            </label>
+            <div className="relative mt-1.5">
+              <select
+                id="subtitle-animation"
+                value={params.subtitle_animation}
+                onChange={(e) => onChange('subtitle_animation', e.target.value as SubtitleAnimation)}
+                className="w-full appearance-none rounded-lg border border-transparent bg-[#f0f2f6] py-2 pl-3 pr-8 text-sm text-[#262730] focus:border-[#ff4b4b] focus:bg-white focus:outline-none cursor-pointer"
+              >
+                <option value="pop_spring">{t.animPopSpring}</option>
+                <option value="karaoke_glow">{t.animKaraoke}</option>
+                <option value="slide_up">{t.animSlideUp}</option>
+                <option value="none">{t.animNone}</option>
               </select>
               <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#555867]" />
             </div>

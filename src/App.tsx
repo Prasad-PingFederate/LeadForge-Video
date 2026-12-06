@@ -35,10 +35,15 @@ export default function App() {
   const [activeDeal, setActiveDeal] = useState<DealMetadata | undefined>(undefined);
 
   const [voices, setVoices] = useState<VoiceOption[]>([
-    { name: 'en-US-AvaNeural-Female', gender: 'Female', label: 'en-US-Ava-Female' },
-    { name: 'zh-CN-XiaoxiaoNeural-Female', gender: 'Female', label: 'zh-CN-Xiaoxiao-Female' },
-    { name: 'hi-IN-SwaraNeural-Female', gender: 'Female', label: 'hi-IN-Swara-Female' },
-    { name: 'en-IN-PrabhatNeural-Male', gender: 'Male', label: 'en-IN-Prabhat-Male' },
+    { name: 'Kore', gender: 'Female', label: 'Kore — Bright Studio (Female)', provider: 'gemini' },
+    { name: 'Puck', gender: 'Male', label: 'Puck — Energetic Creator (Male)', provider: 'gemini' },
+    { name: 'Zephyr', gender: 'Female', label: 'Zephyr — Warm Storyteller (Female)', provider: 'gemini' },
+    { name: 'Fenrir', gender: 'Male', label: 'Fenrir — Deep Cinematic (Male)', provider: 'gemini' },
+    { name: 'Charon', gender: 'Male', label: 'Charon — Crisp Documentary (Male)', provider: 'gemini' },
+    { name: 'en-US-AvaNeural-Female', gender: 'Female', label: 'en-US-Ava-Female', provider: 'azure' },
+    { name: 'zh-CN-XiaoxiaoNeural-Female', gender: 'Female', label: 'zh-CN-Xiaoxiao-Female', provider: 'azure' },
+    { name: 'hi-IN-SwaraNeural-Female', gender: 'Female', label: 'hi-IN-Swara-Female', provider: 'azure' },
+    { name: 'en-IN-PrabhatNeural-Male', gender: 'Male', label: 'en-IN-Prabhat-Male', provider: 'azure' },
   ]);
   const [bgmFiles, setBgmFiles] = useState<BgmFileInfo[]>([]);
   const [fonts, setFonts] = useState<string[]>(['MicrosoftYaHeiBold.ttc', 'STHeitiMedium.ttc']);
@@ -86,11 +91,13 @@ export default function App() {
 
         if (Array.isArray(voicesRes?.data?.voices) && voicesRes.data.voices.length > 0) {
           const allVoices = voicesRes.data.voices as VoiceOption[];
-          // Prioritize popular EN, ZH, HI voices first, followed by the full catalog
+          const geminiVoices = allVoices.filter((v) => v.provider === 'gemini');
+          const otherVoices = allVoices.filter((v) => v.provider !== 'gemini');
           const priorityPrefixes = ['en-US-', 'en-IN-', 'hi-IN-', 'zh-CN-'];
           const prioritized = [
-            ...allVoices.filter((v) => priorityPrefixes.some((p) => v.name.startsWith(p))),
-            ...allVoices.filter((v) => !priorityPrefixes.some((p) => v.name.startsWith(p))),
+            ...geminiVoices,
+            ...otherVoices.filter((v) => priorityPrefixes.some((p) => v.name.startsWith(p))),
+            ...otherVoices.filter((v) => !priorityPrefixes.some((p) => v.name.startsWith(p))),
           ];
           setVoices(prioritized);
         }
@@ -256,7 +263,7 @@ export default function App() {
   };
 
   const handleLoadDeal = (deal: DealMetadata) => {
-    const dealScript = `${deal.title} is now at ${deal.discount}% OFF — grab it for ₹${deal.price.toLocaleString('en-IN')} instead of ₹${deal.mrp.toLocaleString('en-IN')} and save ₹${deal.savings.toLocaleString('en-IN')}. Rated ${deal.rating} stars by over ${deal.reviews.toLocaleString()} buyers. Tap the BharatBazaro link before stock runs out.`;
+    const dealScript = `${deal.title} is now at ${deal.discount}% OFF — grab it for ₹${deal.price.toLocaleString('en-IN')} instead of ₹${deal.mrp.toLocaleString('en-IN')} and save ₹${deal.savings.toLocaleString('en-IN')}. Rated ${deal.rating} stars by over ${deal.reviews.toLocaleString()} buyers. Visit bharatbazaro.com now before stock runs out.`;
     const dealKeywords = [deal.category.toLowerCase(), 'product showcase', 'deal alert', 'fast delivery', 'five star review'];
     setActiveDeal(deal);
     setParams((prev) => ({
@@ -266,7 +273,13 @@ export default function App() {
       video_language: deal.default_lang,
       video_source: 'bharatbazaro',
       video_aspect: '9:16',
-      voice_name: deal.default_voice,
+      tts_server: 'gemini-3.8-flash-tts',
+      voice_name: 'Kore',
+      visual_fx_preset: 'vibrant_deal',
+      video_transition_mode: 'SlideIn',
+      subtitle_animation: 'karaoke_glow',
+      brand_watermark_enabled: true,
+      brand_watermark_text: 'bharatbazaro.com',
       bgm_type: 'preset',
       bgm_file: deal.bgm,
     }));
@@ -276,8 +289,8 @@ export default function App() {
   };
 
   const handleGenerateDeal = (deal: DealMetadata) => {
-    const dealScript = `${deal.title} is now at ${deal.discount}% OFF — grab it for ₹${deal.price.toLocaleString('en-IN')} instead of ₹${deal.mrp.toLocaleString('en-IN')} and save ₹${deal.savings.toLocaleString('en-IN')}. Rated ${deal.rating} stars by over ${deal.reviews.toLocaleString()} buyers.`;
-    const dealKeywords = [deal.category.toLowerCase(), 'product showcase', 'deal alert', 'amazon deal'];
+    const dealScript = `${deal.title} is now at ${deal.discount}% OFF — grab it for ₹${deal.price.toLocaleString('en-IN')} instead of ₹${deal.mrp.toLocaleString('en-IN')} and save ₹${deal.savings.toLocaleString('en-IN')}. Rated ${deal.rating} stars by over ${deal.reviews.toLocaleString()} buyers. Visit bharatbazaro.com before stock runs out.`;
+    const dealKeywords = [deal.category.toLowerCase(), 'product showcase', 'deal alert', 'bharatbazaro deal'];
     handleLoadDeal(deal);
     void submitVideoTask(
       {
@@ -287,7 +300,13 @@ export default function App() {
         video_language: deal.default_lang,
         video_source: 'bharatbazaro',
         video_aspect: '9:16',
-        voice_name: deal.default_voice,
+        tts_server: 'gemini-3.8-flash-tts',
+        voice_name: 'Kore',
+        visual_fx_preset: 'vibrant_deal',
+        video_transition_mode: 'SlideIn',
+        subtitle_animation: 'karaoke_glow',
+        brand_watermark_enabled: true,
+        brand_watermark_text: 'bharatbazaro.com',
         bgm_type: 'preset',
         bgm_file: deal.bgm,
       },
@@ -476,7 +495,14 @@ export default function App() {
         }}
       />
 
-      <VideoPreviewModal task={previewTask} onClose={() => setPreviewTask(null)} />
+      <VideoPreviewModal
+        task={previewTask}
+        onClose={() => setPreviewTask(null)}
+        onTaskUpdated={(updated) => {
+          setPreviewTask(updated);
+          setTasks((prev) => prev.map((item) => (item.task_id === updated.task_id ? updated : item)));
+        }}
+      />
     </div>
   );
 }
