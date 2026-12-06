@@ -319,5 +319,50 @@
     "video_engine": "Direct AI Video (gemini-omni-1.2-flash 8s 720p)",
     "product_source": "Pollinations Open-Source FLUX",
     "api_notes": "vinthony/SadTalker: The current space is in the invalid state: BUILD_ERROR. Please contact the owner to fix this.; HF Lightricks/LTX-Video: ; Spent $0.56 (Monthly: $4.48/$9.67 ≈ ₹417/₹900)"
+  },
+  "B085M9G5N2": {
+    "rendered_at_epoch": 1796592551,
+    "rendered_at_iso": "2026-12-06T21:29:11Z",
+    "title": "Logitech M235 Wireless Mouse with 1-Year Battery Life",
+    "languages": [
+      "hi"
+    ],
+    "video_file": "bharatbazaro_B085M9G5N2_hi.mp4",
+    "video_files": [
+      "bharatbazaro_B085M9G5N2_hi.mp4"
+    ],
+    "video_engine": "Direct AI Video (gemini-omni-1.2-flash 8s 720p)",
+    "product_source": "Bing Verified Product Photo",
+    "api_notes": "vinthony/SadTalker: The current space is in the invalid state: BUILD_ERROR. Please contact the owner to fix this.; HF Lightricks/LTX-Video: ; Spent $0.56 (Monthly: $5.04/$9.67 ≈ ₹469/₹900)"
+  },
+  "B09G9BL5CP": {
+    "rendered_at_epoch": 1796592643,
+    "rendered_at_iso": "2026-12-06T21:30:43Z",
+    "title": "Bajaj Majesty DX-6 1000W Dry Iron with Non-Stick Soleplate",
+    "languages": [
+      "hi"
+    ],
+    "video_file": "bharatbazaro_B09G9BL5CP_hi.mp4",
+    "video_files": [
+      "bharatbazaro_B09G9BL5CP_hi.mp4"
+    ],
+    "video_engine": "Direct AI Video (gemini-omni-1.2-flash 8s 720p)",
+    "product_source": "Bing Verified Product Photo",
+    "api_notes": "vinthony/SadTalker: The current space is in the invalid state: BUILD_ERROR. Please contact the owner to fix this.; HF Lightricks/LTX-Video: ; Spent $0.56 (Monthly: $5.60/$9.67 ≈ ₹521/₹900)"
+  },
+  "B07PGL2ZSL": {
+    "rendered_at_epoch": 1796592725,
+    "rendered_at_iso": "2026-12-06T21:32:05Z",
+    "title": "Pigeon Handy Mini Plastic Chopper with 3 Stainless Blades",
+    "languages": [
+      "en"
+    ],
+    "video_file": "bharatbazaro_B07PGL2ZSL_en.mp4",
+    "video_files": [
+      "bharatbazaro_B07PGL2ZSL_en.mp4"
+    ],
+    "video_engine": "Direct AI Video (gemini-omni-1.2-flash 8s 720p)",
+    "product_source": "Bing Verified Product Photo",
+    "api_notes": "vinthony/SadTalker: The current space is in the invalid state: BUILD_ERROR. Please contact the owner to fix this.; HF Lightricks/LTX-Video: ; Spent $0.56 (Monthly: $6.16/$9.67 ≈ ₹574/₹900)"
   }
 }
