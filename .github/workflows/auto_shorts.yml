@@ -26,7 +26,7 @@ permissions:
 jobs:
   render-and-deliver-shorts:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 45
 
     steps:
       - name: Checkout repository
@@ -53,6 +53,8 @@ jobs:
       - name: Render Daily Hindi + English Deal Shorts (3 Hindi + 3 English)
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          ENABLE_AI_VIDEO: "true"
           FORCE_RENDER: ${{ github.event_name == 'workflow_dispatch' && inputs.force_render || 'false' }}
           MAX_DEALS: ${{ github.event_name == 'workflow_dispatch' && inputs.max_videos || '3' }}
         run: |

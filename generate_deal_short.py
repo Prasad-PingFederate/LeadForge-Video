@@ -80,6 +80,10 @@ PRESENTER_PROFILES: list[dict[str, Any]] = [
 BRAND_DOMAIN = "bharatbazaro.com"
 DEDUP_WINDOW_SECONDS = 7 * 24 * 3600
 GEMINI_TTS_MODEL = "gemini-3.8-flash-tts"
+GEMINI_IMAGE_MODEL = "gemini-3.1-flash-lite-image"
+GEMINI_VIDEO_MODEL = "gemini-omni-1.2-flash"
+OPEN_SOURCE_VIDEO_MODEL = (os.environ.get("OPEN_SOURCE_VIDEO_MODEL") or "Wan-AI/Wan2.1-I2V-14B-480P").strip()
+PRODUCT_CACHE_DIR = Path(tempfile.gettempdir()) / "bharatbazaro_product_cache"
 WIDTH, HEIGHT = 1080, 1920
 
 
@@ -106,10 +110,11 @@ def find_ffmpeg() -> str:
 
 
 def load_font(size: int, bold: bool = True) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
+    # Prioritize DejaVuSans so Indian Rupee (₹) and star (★) glyphs always render crisply.
     candidates = [
-        FONTS_DIR / ("BeVietnamPro-Bold.ttf" if bold else "BeVietnamPro-Medium.ttf"),
         Path("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" if bold else "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"),
         Path("/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf" if bold else "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf"),
+        FONTS_DIR / ("BeVietnamPro-Bold.ttf" if bold else "BeVietnamPro-Medium.ttf"),
         Path("/System/Library/Fonts/Supplemental/Arial Bold.ttf"),
         Path("C:/Windows/Fonts/arialbd.ttf" if bold else "C:/Windows/Fonts/arial.ttf"),
     ]
@@ -228,17 +233,86 @@ def _download_image(url: str, timeout: int = 8) -> Image.Image | None:
         return None
 
 
+def generate_product_image_with_gemini(deal: dict[str, Any]) -> Image.Image | None:
+    api_key = (os.environ.get("GEMINI_API_KEY") or "").strip()
+    if not api_key:
+        return None
+
+    url = (
+        f"https://generativelanguage.googleapis.com/v1beta/models/"
+        f"{GEMINI_IMAGE_MODEL}:generateContent?key={api_key}"
+    )
+    prompt = (
+        f"Clean high-resolution studio e-commerce product photograph of {deal['title']} "
+        f"({deal['category']}), centered on a pure crisp white background, realistic industrial design "
+        f"and packaging details, soft commercial studio lighting with gentle natural contact shadow, "
+        f"razor sharp focus, no text overlays, no price badges, no watermarks, no hands."
+    )
+    payload = {
+        "contents": [{"role": "user", "parts": [{"text": prompt}]}],
+        "generationConfig": {
+            "imageConfig": {
+                "aspectRatio": "1:1",
+            }
+        },
+    }
+    try:
+        resp = requests.post(
+            url,
+            json=payload,
+            headers={"User-Agent": "aistudio-build", "Content-Type": "application/json"},
+            timeout=90,
+        )
+        if resp.status_code != 200:
+            print(f"[warn] Gemini product image HTTP {resp.status_code}: {resp.text[:200]}")
+            return None
+        body = resp.json()
+        parts = body.get("candidates", [{}])[0].get("content", {}).get("parts", [])
+        for part in parts:
+            inline = part.get("inlineData") or {}
+            b64 = inline.get("data")
+            if b64:
+                img = Image.open(io.BytesIO(base64.b64decode(b64))).convert("RGBA")
+                if min(img.size) >= 160:
+                    print(f"[visual] Generated studio product photo via {GEMINI_IMAGE_MODEL} for {deal['asin']}")
+                    return img
+    except Exception as exc:
+        print(f"[warn] Gemini studio product image generation failed for {deal['asin']}: {exc}")
+    return None
+
+
+def _save_cached_product_image(asin: str, img: Image.Image) -> None:
+    if not asin or asin == "UNKNOWN":
+        return
+    try:
+        PRODUCT_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+        img.save(PRODUCT_CACHE_DIR / f"{asin}_product.png", format="PNG")
+    except Exception:
+        pass
+
+
 def fetch_product_image(deal: dict[str, Any]) -> Image.Image | None:
+    asin = str(deal.get("asin") or "").strip().upper()
+
+    # 0. Per-run cache so Hindi & English renders of the same deal share the identical product photo
+    if asin and asin != "UNKNOWN":
+        cached = PRODUCT_CACHE_DIR / f"{asin}_product.png"
+        if cached.exists():
+            try:
+                return Image.open(cached).convert("RGBA")
+            except Exception:
+                pass
+
     # 1. Explicit deal image_url if supplied
     direct_url = str(deal.get("image_url") or "").strip()
     if direct_url:
         img = _download_image(direct_url, timeout=8)
         if img is not None:
-            print(f"[visual] Loaded product photo from deal image_url for {deal['asin']}")
+            print(f"[visual] Loaded product photo from deal image_url for {asin}")
+            _save_cached_product_image(asin, img)
             return img
 
-    # 2. Live Amazon India product photo lookup (fast timeout, graceful fallback if blocked)
-    asin = str(deal.get("asin") or "").strip().upper()
+    # 2. Live Amazon India product photo lookup (fast timeout, graceful fallback if CI IP is blocked)
     if asin and asin != "UNKNOWN":
         try:
             page_headers = {
@@ -248,7 +322,7 @@ def fetch_product_image(deal: dict[str, Any]) -> Image.Image | None:
                 ),
                 "Accept-Language": "en-IN,en;q=0.9",
             }
-            resp = requests.get(f"https://www.amazon.in/dp/{asin}", headers=page_headers, timeout=6)
+            resp = requests.get(f"https://www.amazon.in/dp/{asin}", headers=page_headers, timeout=5)
             if resp.status_code == 200 and resp.text:
                 html = resp.text
                 patterns = [
@@ -266,11 +340,18 @@ def fetch_product_image(deal: dict[str, Any]) -> Image.Image | None:
                         img = _download_image(candidate_url, timeout=8)
                         if img is not None:
                             print(f"[visual] Fetched live Amazon product photo for {asin}")
+                            _save_cached_product_image(asin, img)
                             return img
         except Exception as exc:
             print(f"[info] Amazon product photo lookup skipped for {asin}: {exc}")
 
-    # 3. Bundled beauty/skincare studio cutaway fallback for beauty deals
+    # 3. Gemini studio product photography fallback (guarantees a real product image even when Amazon blocks CI)
+    gemini_img = generate_product_image_with_gemini(deal)
+    if gemini_img is not None:
+        _save_cached_product_image(asin, gemini_img)
+        return gemini_img
+
+    # 4. Bundled beauty/skincare studio cutaway fallback for beauty deals
     haystack = f"{deal.get('category', '')} {deal.get('title', '')}".lower()
     if any(k in haystack for k in ("beauty", "skincare", "serum", "face", "sunscreen", "moisturizer", "cosmetic", "glow")):
         pattern = "ugc_product_serum_closeup_*.jpg" if "serum" in haystack else "ugc_product_skincare_flatlay_*.jpg"
@@ -292,21 +373,17 @@ def build_script(deal: dict[str, Any], lang: str, presenter: dict[str, Any] | No
     savings = f"{deal['savings']:,}"
     discount = deal["discount"]
     rating = deal["rating"]
-    reviews = f"{deal['reviews']:,}"
     host_name = (presenter or {}).get("name") or "Ananya"
 
+    # Concise ~14-second natural spoken UGC pitch designed to sync cleanly with 15s talking video clips.
     if lang == "hi":
         return (
-            f"नमस्ते दोस्तों! मैं हूँ {host_name}। आज की सबसे शानदार डील देखिए — {title}, अब फ्लैट {discount} प्रतिशत छूट पर! "
-            f"इसका एमआरपी {mrp} रुपये है, लेकिन आज आप इसे सिर्फ {price} रुपये में ले सकते हैं और सीधे {savings} रुपये बचा सकते हैं। "
-            f"{reviews} से ज्यादा ग्राहकों ने इसे {rating} स्टार रेटिंग दी है। "
-            f"स्टॉक खत्म होने से पहले अभी bharatbazaro.com पर जाएं और यह शानदार डील ग्रैब करें!"
+            f"नमस्ते दोस्तों, मैं हूँ {host_name}! यह {title} देखिए — आज पूरे {discount} प्रतिशत छूट पर सिर्फ {price} रुपये में मिल रहा है, "
+            f"मतलब सीधे {savings} रुपये की बचत! {rating} स्टार रेटिंग है — अभी bharatbazaro.com पर जाकर यह डील ग्रैब करें!"
         )
     return (
-        f"Hi friends, I'm {host_name}! Look at today's top deal — {title}, now at a flat {discount} percent off. "
-        f"Grab it today for just {price} rupees instead of {mrp} rupees and save {savings} rupees instantly. "
-        f"Loved by over {reviews} verified buyers with a {rating} star rating. "
-        f"Visit bharatbazaro.com right now before this deal sells out!"
+        f"Hi friends, I'm {host_name}! Look at this {title} — flat {discount} percent off today for just {price} rupees instead of {mrp}, "
+        f"saving {savings} rupees! Rated {rating} stars — grab it right now on bharatbazaro.com!"
     )
 
 
@@ -707,11 +784,14 @@ def draw_product_showcase_box(
         draw.text((bx1 + 17, by1 + 9), badge_text, font=bfont, fill=(255, 255, 255, 255))
 
 
+_UNSET: Any = object()
+
+
 def render_deal_slides(
     deal: dict[str, Any],
     work_dir: Path,
     presenter: dict[str, Any] | None = None,
-    product_img: Image.Image | None = None,
+    product_img: Any = _UNSET,
 ) -> list[Path]:
     bg_rgb = hex_to_rgb(deal["theme"]["bgHex"], (15, 23, 42))
     accent_rgb = hex_to_rgb(deal["theme"]["accentHex"], (251, 191, 36))
@@ -727,7 +807,7 @@ def render_deal_slides(
         except Exception as exc:
             print(f"[warn] Could not load presenter portrait {avatar_path}: {exc}")
 
-    if product_img is None:
+    if product_img is _UNSET:
         product_img = fetch_product_image(deal)
 
     slide_paths: list[Path] = []
@@ -927,12 +1007,573 @@ def render_deal_slides(
             asin_font = load_font(30, bold=False)
             draw_centered_wrapped(draw, f"Verified Pick by {presenter_info['name']}  ·  ASIN: {deal['asin']}", 1546, asin_font, (203, 213, 225, 255), max_chars=40)
 
-        draw_branding_chrome(img, deal, idx, total_slides)
         slide_file = work_dir / f"slide_{idx}.png"
         img.convert("RGB").save(slide_file, format="PNG")
         slide_paths.append(slide_file)
 
     return slide_paths
+
+
+def render_branding_chrome_overlay(deal: dict[str, Any], work_dir: Path) -> Path:
+    """Render a transparent 1080x1920 branding HUD overlaid AFTER zoompan so bars never crop."""
+    overlay = Image.new("RGBA", (WIDTH, HEIGHT), (0, 0, 0, 0))
+    draw_branding_chrome(overlay, deal, 3, 4)
+    out_path = work_dir / "chrome_overlay.png"
+    overlay.save(out_path, format="PNG")
+    return out_path
+
+
+def render_ai_video_hud_overlay(
+    deal: dict[str, Any],
+    presenter: dict[str, Any],
+    product_img: Image.Image | None,
+    work_dir: Path,
+) -> Path:
+    """Render a crisp, unobstructed HUD overlay for animated talking-presenter AI videos."""
+    overlay = Image.new("RGBA", (WIDTH, HEIGHT), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(overlay)
+    header_rgb = hex_to_rgb(deal["theme"]["headerHex"], (234, 88, 12))
+    accent_rgb = hex_to_rgb(deal["theme"]["accentHex"], (251, 191, 36))
+
+    # Top compact branding bar (y=0..112) — never cropped because it overlays the scaled AI clip
+    draw.rectangle([0, 0, WIDTH, 112], fill=(*header_rgb, 232))
+    header_font = load_font(31, bold=True)
+    draw.text((40, 38), deal["theme"]["headerText"][:28], font=header_font, fill=(255, 255, 255, 255))
+
+    brand_font = load_font(30, bold=True)
+    draw.rounded_rectangle([WIDTH - 394, 24, WIDTH - 28, 88], radius=32, fill=(10, 14, 24, 224), outline=(255, 255, 255, 130), width=2)
+    draw.ellipse([WIDTH - 368, 46, WIDTH - 350, 64], fill=(*accent_rgb, 255))
+    draw.text((WIDTH - 334, 37), BRAND_DOMAIN, font=brand_font, fill=(255, 255, 255, 255))
+
+    # Compact presenter nameplate (top-left) + discount badge (top-right); keeps center 100% open!
+    draw_presenter_badge(draw, presenter, accent_rgb, x=36, y=128)
+    disc_text = f"-{deal['discount']}% OFF"
+    dfont = load_font(32, bold=True)
+    db = draw.textbbox((0, 0), disc_text, font=dfont)
+    dw = (db[2] - db[0]) + 42
+    draw.rounded_rectangle([WIDTH - dw - 36, 128, WIDTH - 36, 188], radius=30, fill=(*header_rgb, 244), outline=(255, 255, 255, 160), width=2)
+    draw.text((WIDTH - dw - 15, 139), disc_text, font=dfont, fill=(255, 255, 255, 255))
+
+    # Compact frosted lower-third product deal strip (y=1476..1716) so talking face & hand demo stay clear
+    draw.rounded_rectangle(
+        [40, 1476, WIDTH - 40, 1716],
+        radius=36,
+        fill=(10, 14, 24, 218),
+        outline=(*accent_rgb, 200),
+        width=3,
+    )
+    draw_product_showcase_box(
+        overlay,
+        product_img,
+        deal,
+        (64, 1500, 256, 1692),
+        accent_rgb,
+        header_rgb,
+        show_discount_tag=False,
+    )
+
+    tx = 282
+    t_font = load_font(34, bold=True)
+    ty = 1496
+    for line in textwrap.wrap(deal["title"][:58], width=28)[:2]:
+        draw.text((tx, ty), line, font=t_font, fill=(255, 255, 255, 255))
+        ty += 42
+
+    p_font = load_font(56, bold=True)
+    price_str = f"₹{deal['price']:,}"
+    draw.text((tx, 1584), price_str, font=p_font, fill=(250, 204, 21, 255))
+    pb = draw.textbbox((tx, 1584), price_str, font=p_font)
+
+    mrp_font = load_font(34, bold=False)
+    mrp_x = pb[2] + 20
+    mrp_str = f"MRP ₹{deal['mrp']:,}"
+    draw.text((mrp_x, 1602), mrp_str, font=mrp_font, fill=(148, 163, 184, 255))
+    mb = draw.textbbox((mrp_x, 1602), mrp_str, font=mrp_font)
+    mid_y = (mb[1] + mb[3]) // 2
+    draw.line([(mb[0] - 4, mid_y), (mb[2] + 4, mid_y)], fill=(248, 113, 113, 255), width=4)
+
+    meta_font = load_font(30, bold=True)
+    draw.text(
+        (tx, 1656),
+        f"SAVE ₹{deal['savings']:,}  ·  ★ {deal['rating']}/5 ({deal['reviews']:,}+)",
+        font=meta_font,
+        fill=(52, 211, 153, 255),
+    )
+
+    # Bottom persistent CTA ribbon (y=1746..1842)
+    draw.rounded_rectangle([72, HEIGHT - 174, WIDTH - 72, HEIGHT - 78], radius=48, fill=(10, 14, 24, 236), outline=(*accent_rgb, 255), width=4)
+    cta_font = load_font(36, bold=True)
+    cta_text = f"Shop Verified Deals · {BRAND_DOMAIN}"
+    cb = draw.textbbox((0, 0), cta_text, font=cta_font)
+    draw.text(((WIDTH - (cb[2] - cb[0])) // 2, HEIGHT - 148), cta_text, font=cta_font, fill=(255, 255, 255, 255))
+    draw.rectangle([0, HEIGHT - 12, WIDTH, HEIGHT], fill=(*accent_rgb, 255))
+
+    out_path = work_dir / "ai_hud_overlay.png"
+    overlay.save(out_path, format="PNG")
+    return out_path
+
+
+def _extract_interaction_video_part(body: dict[str, Any]) -> dict[str, Any] | None:
+    if not isinstance(body, dict):
+        return None
+    direct = body.get("output_video")
+    if isinstance(direct, dict) and (direct.get("data") or direct.get("uri")):
+        return direct
+    for container_key in ("steps", "outputs"):
+        items = body.get(container_key)
+        if not isinstance(items, list):
+            continue
+        for item in reversed(items):
+            if not isinstance(item, dict):
+                continue
+            if item.get("type") == "video" and (item.get("data") or item.get("uri")):
+                return item
+            content = item.get("content")
+            if isinstance(content, list):
+                for part in reversed(content):
+                    if isinstance(part, dict) and part.get("type") == "video" and (part.get("data") or part.get("uri")):
+                        return part
+    return None
+
+
+def _encode_pil_to_b64(img: Image.Image, max_side: int = 768, fmt: str = "PNG") -> tuple[str, str]:
+    copy_img = img.convert("RGB") if fmt.upper() == "JPEG" else img.convert("RGBA")
+    resampling = getattr(Image, "Resampling", Image).LANCZOS
+    copy_img.thumbnail((max_side, max_side), resampling)
+    buf = io.BytesIO()
+    if fmt.upper() == "JPEG":
+        copy_img.save(buf, format="JPEG", quality=88)
+        return base64.b64encode(buf.getvalue()).decode("ascii"), "image/jpeg"
+    copy_img.save(buf, format="PNG")
+    return base64.b64encode(buf.getvalue()).decode("ascii"), "image/png"
+
+
+def generate_talking_video_with_gemini(
+    deal: dict[str, Any],
+    presenter: dict[str, Any],
+    product_img: Image.Image | None,
+    script: str,
+    lang: str,
+    work_dir: Path,
+) -> Path | None:
+    """Generate a real 15s 9:16 talking + gesturing + product-demo video via Gemini Omni Flash."""
+    api_key = (os.environ.get("GEMINI_API_KEY") or "").strip()
+    if not api_key or (os.environ.get("ENABLE_AI_VIDEO") or "true").strip().lower() in {"0", "false", "no"}:
+        return None
+
+    avatar_path = presenter.get("image_path")
+    input_parts: list[dict[str, Any]] = []
+    has_avatar = isinstance(avatar_path, Path) and avatar_path.exists()
+    if has_avatar:
+        try:
+            avatar_b64, avatar_mime = _encode_pil_to_b64(Image.open(avatar_path), max_side=768, fmt="JPEG")
+            input_parts.append({"type": "image", "mime_type": avatar_mime, "data": avatar_b64})
+        except Exception as exc:
+            print(f"[warn] Could not encode presenter portrait for video generation: {exc}")
+            has_avatar = False
+
+    has_product = product_img is not None
+    if product_img is not None:
+        try:
+            prod_b64, prod_mime = _encode_pil_to_b64(product_img, max_side=768, fmt="PNG")
+            input_parts.append({"type": "image", "mime_type": prod_mime, "data": prod_b64})
+        except Exception as exc:
+            print(f"[warn] Could not encode product photo for video generation: {exc}")
+            has_product = False
+
+    lang_label = "natural conversational Hindi" if lang == "hi" else "natural warm Indian English"
+    product_ref_clause = (
+        f"holding up, rotating, and demonstrating the exact {deal['title']} shown in the second reference image"
+        if (has_avatar and has_product)
+        else f"holding up and demonstrating a realistic {deal['title']} ({deal['category']})"
+    )
+    avatar_ref_clause = (
+        f"The exact Indian woman ({presenter['name']}) from the first reference image"
+        if has_avatar
+        else f"A friendly young Indian woman ({presenter['name']})"
+    )
+
+    director_prompt = (
+        f"Authentic 9:16 vertical smartphone UGC product review video in soft natural window daylight. "
+        f"{avatar_ref_clause} looks directly into the phone camera in a cozy modern Indian room. "
+        f"She speaks warmly and enthusiastically in {lang_label} with realistic, synchronized lip movements, "
+        f"natural blinking, smiling facial expressions, and expressive hand gestures while {product_ref_clause}. "
+        f"Midway through the clip she lifts the product closer toward the lens so viewers clearly see its design "
+        f"and quality, nodding and gesturing excitedly. She says clearly: \"{script}\" "
+        f"Subtle natural handheld phone movement, realistic skin texture, crisp clear voice audio, "
+        f"no on-screen text, no captions, no logos, no watermarks, no camera cuts."
+    )
+    input_parts.append({"type": "text", "text": director_prompt})
+
+    headers = {
+        "x-goog-api-key": api_key,
+        "Content-Type": "application/json",
+        "User-Agent": "aistudio-build",
+    }
+    payload = {
+        "model": GEMINI_VIDEO_MODEL,
+        "input": input_parts,
+        "background": True,
+        "store": True,
+        "stream": False,
+        "response_format": {
+            "type": "video",
+            "aspect_ratio": "9:16",
+            "duration": "15s",
+            "resolution": "720p",
+        },
+    }
+
+    base_url = "https://generativelanguage.googleapis.com/v1beta/interactions"
+    try:
+        print(f"[video] Requesting 15s animated talking presenter clip via {GEMINI_VIDEO_MODEL} ({presenter['name']}, {lang})...")
+        resp = requests.post(base_url, json=payload, headers=headers, timeout=90)
+        if resp.status_code not in (200, 201, 202):
+            print(f"[warn] {GEMINI_VIDEO_MODEL} HTTP {resp.status_code}: {resp.text[:260]}")
+            return None
+
+        body = resp.json()
+        interaction_id = body.get("id") or body.get("name")
+        video_part = _extract_interaction_video_part(body)
+
+        deadline = time.time() + 300
+        while video_part is None and interaction_id and time.time() < deadline:
+            status = str(body.get("status") or "").strip().lower()
+            if status in {"failed", "cancelled", "canceled", "error"}:
+                print(f"[warn] {GEMINI_VIDEO_MODEL} interaction {interaction_id} ended with status={status}: {str(body.get('error') or '')[:200]}")
+                return None
+            if status in {"completed", "complete", "succeeded", "idle"}:
+                break
+            time.sleep(8)
+            poll_resp = requests.get(f"{base_url}/{interaction_id}", headers=headers, timeout=60)
+            if poll_resp.status_code != 200:
+                print(f"[warn] {GEMINI_VIDEO_MODEL} poll HTTP {poll_resp.status_code}: {poll_resp.text[:200]}")
+                return None
+            body = poll_resp.json()
+            video_part = _extract_interaction_video_part(body)
+
+        if not video_part:
+            print(f"[warn] {GEMINI_VIDEO_MODEL} completed without a video payload (status={body.get('status')}).")
+            return None
+
+        out_mp4 = work_dir / "ai_presenter_gemini.mp4"
+        if video_part.get("data"):
+            out_mp4.write_bytes(base64.b64decode(video_part["data"]))
+        elif video_part.get("uri"):
+            dl = requests.get(video_part["uri"], headers={"x-goog-api-key": api_key, "User-Agent": "aistudio-build"}, timeout=120)
+            if dl.status_code != 200 or len(dl.content) < 16384:
+                print(f"[warn] Failed to download {GEMINI_VIDEO_MODEL} video URI (HTTP {dl.status_code})")
+                return None
+            out_mp4.write_bytes(dl.content)
+        else:
+            return None
+
+        if out_mp4.exists() and out_mp4.stat().st_size > 16384:
+            print(f"[video] Generated animated talking presenter video via {GEMINI_VIDEO_MODEL} ({out_mp4.stat().st_size // 1024} KB)")
+            return out_mp4
+    except Exception as exc:
+        print(f"[warn] {GEMINI_VIDEO_MODEL} generation failed: {exc}")
+    return None
+
+
+def generate_talking_video_with_opensource_hf(
+    deal: dict[str, Any],
+    presenter: dict[str, Any],
+    product_img: Image.Image | None,
+    work_dir: Path,
+) -> Path | None:
+    """Optional Tier-2 free open-source image-to-video fallback (e.g., Wan2.1 I2V via Hugging Face Router)."""
+    hf_token = (os.environ.get("HF_TOKEN") or "").strip()
+    if not hf_token:
+        return None
+
+    avatar_path = presenter.get("image_path")
+    if not (isinstance(avatar_path, Path) and avatar_path.exists()):
+        return None
+
+    try:
+        # Compose a clean 9:16 starter keyframe with presenter + product inset for I2V animation
+        keyframe = fit_cover(Image.open(avatar_path), 540, 960, anchor_y=0.20)
+        if product_img is not None:
+            thumb = fit_contain_studio_card(product_img, 190, 190, pad=14, radius=22)
+            keyframe.alpha_composite(thumb, (326, 560))
+        buf = io.BytesIO()
+        keyframe.convert("RGB").save(buf, format="JPEG", quality=88)
+        img_b64 = base64.b64encode(buf.getvalue()).decode("ascii")
+
+        url = f"https://router.huggingface.co/hf-inference/models/{OPEN_SOURCE_VIDEO_MODEL}"
+        prompt = (
+            f"The Indian woman speaks warmly to the camera with natural lip movement, smiling, blinking, "
+            f"gentle hand gestures and head movement while presenting {deal['title']}, slight handheld camera motion."
+        )
+        print(f"[video] Trying open-source I2V fallback ({OPEN_SOURCE_VIDEO_MODEL})...")
+        resp = requests.post(
+            url,
+            headers={"Authorization": f"Bearer {hf_token}", "Content-Type": "application/json"},
+            json={"inputs": img_b64, "parameters": {"prompt": prompt}},
+            timeout=180,
+        )
+        if resp.status_code == 200 and len(resp.content) > 16384 and "video" in (resp.headers.get("content-type") or ""):
+            out_mp4 = work_dir / "ai_presenter_opensource.mp4"
+            out_mp4.write_bytes(resp.content)
+            print(f"[video] Generated open-source animated clip via {OPEN_SOURCE_VIDEO_MODEL} ({len(resp.content) // 1024} KB)")
+            return out_mp4
+        print(f"[info] Open-source I2V skipped (HTTP {resp.status_code})")
+    except Exception as exc:
+        print(f"[info] Open-source I2V fallback skipped: {exc}")
+    return None
+
+
+def has_audio_stream(media_path: Path) -> bool:
+    ffprobe = shutil.which("ffprobe")
+    if not ffprobe or not media_path.exists():
+        return False
+    try:
+        out = subprocess.check_output(
+            [
+                ffprobe,
+                "-v",
+                "error",
+                "-select_streams",
+                "a:0",
+                "-show_entries",
+                "stream=codec_type",
+                "-of",
+                "default=noprint_wrappers=1:nokey=1",
+                str(media_path),
+            ],
+            stderr=subprocess.DEVNULL,
+            text=True,
+        ).strip()
+        return out == "audio"
+    except Exception:
+        return False
+
+
+def compose_ai_video_ffmpeg(
+    ffmpeg_bin: str,
+    ai_video: Path,
+    hud_overlay: Path,
+    narration: Path | None,
+    bgm: Path | None,
+    output_mp4: Path,
+) -> None:
+    """Composite crisp uncropped HUD overlay + lip-synced audio (or TTS) + ducked BGM onto an animated AI clip."""
+    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+    native_audio = has_audio_stream(ai_video)
+    clip_dur = probe_duration(ffmpeg_bin, ai_video)
+
+    if native_audio:
+        # Preserve native lip-synced voice from Gemini Omni Flash and duck BGM softly beneath it!
+        fade_out_start = max(0.5, clip_dur - 1.2)
+        if bgm and bgm.exists():
+            mux_filter = (
+                f"[0:v]scale={WIDTH}:{HEIGHT}:force_original_aspect_ratio=increase,"
+                f"crop={WIDTH}:{HEIGHT},fps=30,format=rgba[bg];"
+                f"[bg][1:v]overlay=0:0,format=yuv420p[vfinal];"
+                f"[0:a]aformat=sample_rates=44100:channel_layouts=stereo,volume=1.15[voice];"
+                f"[2:a]aformat=sample_rates=44100:channel_layouts=stereo,volume=0.10,"
+                f"afade=t=in:st=0:d=0.6,afade=t=out:st={fade_out_start:.2f}:d=1.2[bgm];"
+                f"[voice][bgm]amix=inputs=2:duration=first:dropout_transition=2[aout]"
+            )
+            cmd = [
+                ffmpeg_bin,
+                "-y",
+                "-i",
+                str(ai_video),
+                "-i",
+                str(hud_overlay),
+                "-stream_loop",
+                "-1",
+                "-i",
+                str(bgm),
+                "-filter_complex",
+                mux_filter,
+                "-map",
+                "[vfinal]",
+                "-map",
+                "[aout]",
+                "-c:v",
+                "libx264",
+                "-preset",
+                "veryfast",
+                "-pix_fmt",
+                "yuv420p",
+                "-c:a",
+                "aac",
+                "-b:a",
+                "128k",
+                "-movflags",
+                "+faststart",
+                "-shortest",
+                str(output_mp4),
+            ]
+        else:
+            mux_filter = (
+                f"[0:v]scale={WIDTH}:{HEIGHT}:force_original_aspect_ratio=increase,"
+                f"crop={WIDTH}:{HEIGHT},fps=30,format=rgba[bg];"
+                f"[bg][1:v]overlay=0:0,format=yuv420p[vfinal]"
+            )
+            cmd = [
+                ffmpeg_bin,
+                "-y",
+                "-i",
+                str(ai_video),
+                "-i",
+                str(hud_overlay),
+                "-filter_complex",
+                mux_filter,
+                "-map",
+                "[vfinal]",
+                "-map",
+                "0:a:0",
+                "-c:v",
+                "libx264",
+                "-preset",
+                "veryfast",
+                "-pix_fmt",
+                "yuv420p",
+                "-c:a",
+                "aac",
+                "-b:a",
+                "128k",
+                "-movflags",
+                "+faststart",
+                "-shortest",
+                str(output_mp4),
+            ]
+        subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+        return
+
+    # Silent animated video clip (e.g. I2V): attach female TTS voiceover + optional BGM
+    voice_dur = probe_duration(ffmpeg_bin, narration) if (narration and narration.exists()) else clip_dur
+    target_dur = max(clip_dur, round(voice_dur + 0.8, 2))
+    fade_out_start = max(0.5, target_dur - 1.2)
+
+    if narration and narration.exists() and bgm and bgm.exists():
+        mux_filter = (
+            f"[0:v]scale={WIDTH}:{HEIGHT}:force_original_aspect_ratio=increase,"
+            f"crop={WIDTH}:{HEIGHT},fps=30,format=rgba[bg];"
+            f"[bg][1:v]overlay=0:0,format=yuv420p[vfinal];"
+            f"[2:a]aformat=sample_rates=44100:channel_layouts=stereo,volume=1.18[voice];"
+            f"[3:a]aformat=sample_rates=44100:channel_layouts=stereo,volume=0.11,"
+            f"afade=t=in:st=0:d=0.6,afade=t=out:st={fade_out_start:.2f}:d=1.2[bgm];"
+            f"[voice][bgm]amix=inputs=2:duration=first:dropout_transition=2[aout]"
+        )
+        cmd = [
+            ffmpeg_bin,
+            "-y",
+            "-stream_loop",
+            "-1",
+            "-i",
+            str(ai_video),
+            "-i",
+            str(hud_overlay),
+            "-i",
+            str(narration),
+            "-stream_loop",
+            "-1",
+            "-i",
+            str(bgm),
+            "-filter_complex",
+            mux_filter,
+            "-map",
+            "[vfinal]",
+            "-map",
+            "[aout]",
+            "-t",
+            f"{target_dur:.2f}",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "veryfast",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            "aac",
+            "-b:a",
+            "128k",
+            "-movflags",
+            "+faststart",
+            str(output_mp4),
+        ]
+    elif narration and narration.exists():
+        mux_filter = (
+            f"[0:v]scale={WIDTH}:{HEIGHT}:force_original_aspect_ratio=increase,"
+            f"crop={WIDTH}:{HEIGHT},fps=30,format=rgba[bg];"
+            f"[bg][1:v]overlay=0:0,format=yuv420p[vfinal]"
+        )
+        cmd = [
+            ffmpeg_bin,
+            "-y",
+            "-stream_loop",
+            "-1",
+            "-i",
+            str(ai_video),
+            "-i",
+            str(hud_overlay),
+            "-i",
+            str(narration),
+            "-filter_complex",
+            mux_filter,
+            "-map",
+            "[vfinal]",
+            "-map",
+            "2:a:0",
+            "-t",
+            f"{target_dur:.2f}",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "veryfast",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            "aac",
+            "-b:a",
+            "128k",
+            "-movflags",
+            "+faststart",
+            str(output_mp4),
+        ]
+    else:
+        mux_filter = (
+            f"[0:v]scale={WIDTH}:{HEIGHT}:force_original_aspect_ratio=increase,"
+            f"crop={WIDTH}:{HEIGHT},fps=30,format=rgba[bg];"
+            f"[bg][1:v]overlay=0:0,format=yuv420p[vfinal]"
+        )
+        cmd = [
+            ffmpeg_bin,
+            "-y",
+            "-i",
+            str(ai_video),
+            "-i",
+            str(hud_overlay),
+            "-f",
+            "lavfi",
+            "-i",
+            "anullsrc=r=44100:cl=stereo",
+            "-filter_complex",
+            mux_filter,
+            "-map",
+            "[vfinal]",
+            "-map",
+            "2:a:0",
+            "-t",
+            f"{clip_dur:.2f}",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "veryfast",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            "aac",
+            "-movflags",
+            "+faststart",
+            str(output_mp4),
+        ]
+    subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
 
 
 def pick_bgm_path(preferred: str) -> Path | None:
@@ -954,6 +1595,7 @@ def compose_video_ffmpeg(
     duration_sec: float,
     output_mp4: Path,
     work_dir: Path,
+    chrome_overlay: Path | None = None,
 ) -> None:
     total_dur = max(10.0, round(duration_sec + 1.2, 2))
     xfade_dur = 0.45
@@ -966,7 +1608,7 @@ def compose_video_ffmpeg(
     for i, slide in enumerate(slides):
         clip = work_dir / f"clip_{i}.mp4"
         zoom_expr = (
-            f"zoompan=z='min(zoom+0.0007,1.08)':d={frames_per_clip}:"
+            f"zoompan=z='min(zoom+0.0006,1.06)':d={frames_per_clip}:"
             f"x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s={WIDTH}x{HEIGHT}:fps=30"
         )
         subprocess.run(
@@ -993,22 +1635,29 @@ def compose_video_ffmpeg(
         )
         clip_paths.append(clip)
 
-    # Cross-fade all clips into a single smooth visual track
+    # Cross-fade all clips and overlay uncropped branding chrome AFTER zoompan
     visual_mp4 = work_dir / "visual.mp4"
     cmd: list[str] = [ffmpeg_bin, "-y"]
     for c in clip_paths:
         cmd.extend(["-i", str(c)])
+    if chrome_overlay and chrome_overlay.exists():
+        cmd.extend(["-i", str(chrome_overlay)])
 
     filter_parts: list[str] = []
     prev_label = "[0:v]"
     offset = max(0.5, slide_dur - xfade_dur)
     for i in range(1, n):
-        out_label = f"[v{i}]" if i < n - 1 else "[vout]"
+        out_label = f"[v{i}]" if i < n - 1 else "[vxfade]"
         filter_parts.append(
             f"{prev_label}[{i}:v]xfade=transition=fade:duration={xfade_dur}:offset={offset:.3f}{out_label}"
         )
         prev_label = out_label
         offset += max(0.5, slide_dur - xfade_dur)
+
+    if chrome_overlay and chrome_overlay.exists():
+        filter_parts.append(f"[vxfade][{n}:v]overlay=0:0,format=yuv420p[vout]")
+    else:
+        filter_parts.append("[vxfade]format=yuv420p[vout]")
 
     cmd.extend(
         [
@@ -1032,8 +1681,6 @@ def compose_video_ffmpeg(
     fade_out_start = max(0.5, total_dur - 1.2)
 
     if narration and narration.exists() and bgm and bgm.exists():
-        # Overlay a live voice-reactive FFmpeg showwaves bar above the bottom CTA ribbon
-        # and auto-duck the background music beneath the saleswoman's voiceover.
         mux_filter = (
             f"[1:a]asplit=2[voice_mix][voice_wave];"
             f"[voice_wave]aformat=channel_layouts=mono,"
@@ -1176,11 +1823,35 @@ def render_deal(deal: dict[str, Any], lang: str, ffmpeg_bin: str) -> tuple[Path,
 
     with tempfile.TemporaryDirectory(prefix="bharatbazaro_") as tmp:
         work_dir = Path(tmp)
-        narration = synthesize_voiceover(script, deal, lang, work_dir)
-        duration_sec = probe_duration(ffmpeg_bin, narration) if narration else 16.0
-        slides = render_deal_slides(deal, work_dir, presenter=presenter)
+        product_img = fetch_product_image(deal)
         bgm = pick_bgm_path(deal.get("bgm", ""))
-        compose_video_ffmpeg(ffmpeg_bin, slides, narration, bgm, duration_sec, output_mp4, work_dir)
+
+        # Tier 1: Real animated talking saleswoman + hand gestures + product demo via Gemini Omni Flash
+        ai_video = generate_talking_video_with_gemini(deal, presenter, product_img, script, lang, work_dir)
+        # Tier 2: Optional free open-source I2V model fallback (e.g. Wan2.1 via Hugging Face Router)
+        if ai_video is None:
+            ai_video = generate_talking_video_with_opensource_hf(deal, presenter, product_img, work_dir)
+
+        if ai_video is not None:
+            hud_overlay = render_ai_video_hud_overlay(deal, presenter, product_img, work_dir)
+            narration = None if has_audio_stream(ai_video) else synthesize_voiceover(script, deal, lang, work_dir)
+            compose_ai_video_ffmpeg(ffmpeg_bin, ai_video, hud_overlay, narration, bgm, output_mp4)
+        else:
+            # Tier 3: Guaranteed zero-failure studio slides with real product photo & uncropped branding HUD
+            narration = synthesize_voiceover(script, deal, lang, work_dir)
+            duration_sec = probe_duration(ffmpeg_bin, narration) if narration else 16.0
+            slides = render_deal_slides(deal, work_dir, presenter=presenter, product_img=product_img)
+            chrome_overlay = render_branding_chrome_overlay(deal, work_dir)
+            compose_video_ffmpeg(
+                ffmpeg_bin,
+                slides,
+                narration,
+                bgm,
+                duration_sec,
+                output_mp4,
+                work_dir,
+                chrome_overlay=chrome_overlay,
+            )
 
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
     output_txt.write_text(caption, encoding="utf-8")
