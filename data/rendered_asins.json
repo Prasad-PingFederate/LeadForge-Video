@@ -274,5 +274,50 @@
     "video_engine": "Direct AI Video (gemini-omni-1.2-flash 8s 720p)",
     "product_source": "Bing Verified Product Photo",
     "api_notes": "vinthony/SadTalker: The current space is in the invalid state: BUILD_ERROR. Please contact the owner to fix this.; HF Lightricks/LTX-Video: ; Spent $0.56 (Monthly: $1.12/$1.18 ≈ ₹96/₹101)"
+  },
+  "B0B5LVS732": {
+    "rendered_at_epoch": 1796568509,
+    "rendered_at_iso": "2026-12-06T14:48:29Z",
+    "title": "Fire-Boltt Phoenix Smart Watch Bluetooth Calling",
+    "languages": [
+      "hi"
+    ],
+    "video_file": "bharatbazaro_B0B5LVS732_hi.mp4",
+    "video_files": [
+      "bharatbazaro_B0B5LVS732_hi.mp4"
+    ],
+    "video_engine": "Direct AI Video (gemini-omni-1.2-flash 8s 720p)",
+    "product_source": "Styled Product Card",
+    "api_notes": "vinthony/SadTalker: The current space is in the invalid state: BUILD_ERROR. Please contact the owner to fix this.; HF Lightricks/LTX-Video: ; Spent $0.56 (Monthly: $3.36/$9.67 ≈ ₹313/₹900)"
+  },
+  "B08L5VZKWT": {
+    "rendered_at_epoch": 1796568598,
+    "rendered_at_iso": "2026-12-06T14:49:58Z",
+    "title": "Milton Thermosteel Flip Lid Flask 1000 ml 24H Hot & Cold",
+    "languages": [
+      "hi"
+    ],
+    "video_file": "bharatbazaro_B08L5VZKWT_hi.mp4",
+    "video_files": [
+      "bharatbazaro_B08L5VZKWT_hi.mp4"
+    ],
+    "video_engine": "Direct AI Video (gemini-omni-1.2-flash 8s 720p)",
+    "product_source": "Pollinations Open-Source FLUX",
+    "api_notes": "vinthony/SadTalker: The current space is in the invalid state: BUILD_ERROR. Please contact the owner to fix this.; HF Lightricks/LTX-Video: ; Spent $0.56 (Monthly: $3.92/$9.67 ≈ ₹365/₹900)"
+  },
+  "B09X7MPX8L": {
+    "rendered_at_epoch": 1796568690,
+    "rendered_at_iso": "2026-12-06T14:51:30Z",
+    "title": "SanDisk Ultra 128GB Dual Drive Luxe USB Type-C Pendrive",
+    "languages": [
+      "en"
+    ],
+    "video_file": "bharatbazaro_B09X7MPX8L_en.mp4",
+    "video_files": [
+      "bharatbazaro_B09X7MPX8L_en.mp4"
+    ],
+    "video_engine": "Direct AI Video (gemini-omni-1.2-flash 8s 720p)",
+    "product_source": "Pollinations Open-Source FLUX",
+    "api_notes": "vinthony/SadTalker: The current space is in the invalid state: BUILD_ERROR. Please contact the owner to fix this.; HF Lightricks/LTX-Video: ; Spent $0.56 (Monthly: $4.48/$9.67 ≈ ₹417/₹900)"
   }
 }
