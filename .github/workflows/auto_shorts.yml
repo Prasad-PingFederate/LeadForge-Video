@@ -71,8 +71,9 @@ jobs:
           ENABLE_OPENSOURCE_VIDEO: "true"
           ENABLE_HF_SPACES: "true"
           AI_VIDEO_PROVIDER_ORDER: ${{ github.event_name == 'workflow_dispatch' && inputs.provider_order || 'opensource,gemini' }}
-          AI_VIDEO_MONTHLY_BUDGET_INR: "101"
-          AI_VIDEO_MONTHLY_BUDGET_USD: "1.18"
+          AI_VIDEO_MONTHLY_BUDGET_INR: "900"
+          AI_VIDEO_MONTHLY_BUDGET_USD: "9.67"
+          AI_VIDEO_INR_PER_USD: "93.1"
           AI_VIDEO_DURATION_SEC: "8"
           AI_VIDEO_RESOLUTION: "720p"
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}

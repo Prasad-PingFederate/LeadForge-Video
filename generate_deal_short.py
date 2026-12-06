@@ -98,10 +98,10 @@ DEFAULT_HF_TALKING_SPACES = (
     "vinthony/SadTalker",
 )
 DEFAULT_AI_VIDEO_PROVIDER_ORDER = "opensource,gemini"
-# Hard monthly AI video spending cap defaults (₹101 INR ≈ $1.18 USD @ 85.5 INR/USD)
-DEFAULT_AI_BUDGET_INR = 101.0
-DEFAULT_AI_BUDGET_USD = 1.18
-DEFAULT_INR_PER_USD = 85.5
+# Hard monthly AI video spending cap defaults (₹900 INR ≈ $9.67 USD @ 93.1 INR/USD live GCP rate)
+DEFAULT_AI_BUDGET_INR = 900.0
+DEFAULT_AI_BUDGET_USD = 9.67
+DEFAULT_INR_PER_USD = 93.1
 DEFAULT_AI_VIDEO_DURATION_SEC = 8
 DEFAULT_AI_VIDEO_RESOLUTION = "720p"
 OMNI_VIDEO_PRICE_PER_SEC_USD: dict[str, float] = {
@@ -1933,7 +1933,7 @@ def generate_talking_video_with_hf_spaces(
     raw_spaces = (os.environ.get("HF_TALKING_SPACES") or "").strip()
     spaces = [s.strip() for s in raw_spaces.split(",") if s.strip()] if raw_spaces else list(DEFAULT_HF_TALKING_SPACES)
     hf_token = (os.environ.get("HF_TOKEN") or "").strip() or None
-    space_timeout = max(30, min(240, int(os.environ.get("HF_SPACE_TIMEOUT_SEC") or "120")))
+    space_timeout = max(20, min(180, int(os.environ.get("HF_SPACE_TIMEOUT_SEC") or "45")))
 
     prompt_text = (
         f"Friendly young Indian woman presenter ({presenter['name']}) speaking naturally into a smartphone camera "
@@ -1943,10 +1943,13 @@ def generate_talking_video_with_hf_spaces(
     last_err = ""
     for space_id in spaces:
         result_box: dict[str, Any] = {}
+        active_refs: dict[str, Any] = {}
 
         def _invoke_space(target_space: str = space_id) -> None:
+            client = None
             try:
                 client = Client(target_space, token=hf_token, verbose=False)
+                active_refs["client"] = client
                 api_info = client.view_api(return_format="dict")
                 ep_name, meta = _select_gradio_talking_endpoint(api_info)
                 if not ep_name:
@@ -1973,7 +1976,21 @@ def generate_talking_video_with_hf_spaces(
                         elif p.get("parameter_has_default"):
                             kwargs[pname] = p.get("parameter_default")
 
-                if ep_name.startswith("/"):
+                if hasattr(client, "submit"):
+                    if ep_name.startswith("/"):
+                        job = client.submit(api_name=ep_name, **kwargs) if can_use_kwargs else client.submit(
+                            handle_file(str(presenter_img)),
+                            handle_file(str(wav_path)),
+                            api_name=ep_name,
+                        )
+                    else:
+                        job = client.submit(fn_index=int(ep_name), **kwargs) if (can_use_kwargs and ep_name.isdigit()) else client.submit(
+                            handle_file(str(presenter_img)),
+                            handle_file(str(wav_path)),
+                        )
+                    active_refs["job"] = job
+                    pred = job.result(timeout=space_timeout)
+                elif ep_name.startswith("/"):
                     pred = client.predict(api_name=ep_name, **kwargs) if can_use_kwargs else client.predict(
                         handle_file(str(presenter_img)),
                         handle_file(str(wav_path)),
@@ -1987,6 +2004,12 @@ def generate_talking_video_with_hf_spaces(
                 result_box["result"] = pred
             except Exception as exc:
                 result_box["error"] = f"{target_space}: {str(exc)[:140]}"
+            finally:
+                if client is not None and hasattr(client, "close"):
+                    try:
+                        client.close()
+                    except Exception:
+                        pass
 
         import threading
 
@@ -1995,6 +2018,18 @@ def generate_talking_video_with_hf_spaces(
         worker.start()
         worker.join(timeout=space_timeout)
         if worker.is_alive():
+            job = active_refs.get("job")
+            if job is not None and hasattr(job, "cancel"):
+                try:
+                    job.cancel()
+                except Exception:
+                    pass
+            client = active_refs.get("client")
+            if client is not None and hasattr(client, "close"):
+                try:
+                    client.close()
+                except Exception:
+                    pass
             last_err = f"{space_id}: timed out after {space_timeout}s"
             print(f"[info] {last_err}")
             continue
@@ -2940,4 +2975,11 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    exit_code = main()
+    # Flush all logs and exit immediately so lingering gradio_client/ThreadPoolExecutor
+    # background threads cannot hang GitHub Actions after rendering completes.
+    try:
+        sys.stdout.flush()
+        sys.stderr.flush()
+    finally:
+        os._exit(int(exit_code))
