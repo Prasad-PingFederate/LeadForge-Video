@@ -47,6 +47,7 @@ IMAGES_DIR = ROOT_DIR / "src" / "assets" / "images"
 CURATED_DEALS_FILE = DATA_DIR / "curated_deals.json"
 DEAL_QUEUE_FILE = DATA_DIR / "deal_queue.json"
 RENDERED_ASINS_FILE = DATA_DIR / "rendered_asins.json"
+AI_BUDGET_FILE = DATA_DIR / "ai_budget.json"
 
 PRESENTER_PROFILES: list[dict[str, Any]] = [
     {
@@ -87,6 +88,28 @@ GEMINI_IMAGEN_MODELS = ("imagen-4.0-fast-generate-001", "imagen-3.0-generate-002
 # Active Gemini API direct video generation model (standalone Veo preview IDs retired Oct 2026)
 GEMINI_VIDEO_MODEL = "gemini-omni-1.2-flash"
 OPEN_SOURCE_VIDEO_MODEL = (os.environ.get("OPEN_SOURCE_VIDEO_MODEL") or "Wan-AI/Wan2.2-TI2V-5B").strip()
+OPEN_SOURCE_VIDEO_FALLBACK_MODELS = (
+    "Wan-AI/Wan2.2-TI2V-5B",
+    "Wan-AI/Wan2.1-T2V-14B",
+    "Lightricks/LTX-Video",
+)
+DEFAULT_HF_TALKING_SPACES = (
+    "Wan-AI/Wan2.2-S2V",
+    "vinthony/SadTalker",
+)
+DEFAULT_AI_VIDEO_PROVIDER_ORDER = "opensource,gemini"
+# Hard monthly AI video spending cap defaults (₹101 INR ≈ $1.18 USD @ 85.5 INR/USD)
+DEFAULT_AI_BUDGET_INR = 101.0
+DEFAULT_AI_BUDGET_USD = 1.18
+DEFAULT_INR_PER_USD = 85.5
+DEFAULT_AI_VIDEO_DURATION_SEC = 8
+DEFAULT_AI_VIDEO_RESOLUTION = "720p"
+OMNI_VIDEO_PRICE_PER_SEC_USD: dict[str, float] = {
+    "360p": 0.023,
+    "720p": 0.070,
+    "1080p": 0.104,
+    "4k": 0.209,
+}
 PRODUCT_CACHE_DIR = Path(tempfile.gettempdir()) / "bharatbazaro_product_cache"
 WIDTH, HEIGHT = 1080, 1920
 
@@ -1362,6 +1385,220 @@ def _encode_pil_to_b64(img: Image.Image, max_side: int = 768, fmt: str = "PNG") 
     return base64.b64encode(buf.getvalue()).decode("ascii"), "image/png"
 
 
+def get_ai_video_settings() -> dict[str, Any]:
+    """Read AI video generation duration, resolution, and monthly ₹/USD hard budget settings from env."""
+    raw_rate = (os.environ.get("AI_VIDEO_INR_PER_USD") or "").strip()
+    try:
+        inr_per_usd = float(raw_rate) if raw_rate else DEFAULT_INR_PER_USD
+        if inr_per_usd <= 0:
+            inr_per_usd = DEFAULT_INR_PER_USD
+    except ValueError:
+        inr_per_usd = DEFAULT_INR_PER_USD
+
+    raw_inr = (os.environ.get("AI_VIDEO_MONTHLY_BUDGET_INR") or "").strip()
+    raw_usd = (os.environ.get("AI_VIDEO_MONTHLY_BUDGET_USD") or "").strip()
+
+    budget_inr = DEFAULT_AI_BUDGET_INR
+    if raw_inr:
+        try:
+            budget_inr = max(0.0, float(raw_inr))
+        except ValueError:
+            budget_inr = DEFAULT_AI_BUDGET_INR
+
+    if raw_usd:
+        try:
+            budget_usd = max(0.0, float(raw_usd))
+        except ValueError:
+            budget_usd = round(budget_inr / inr_per_usd, 2)
+        if not raw_inr:
+            budget_inr = round(budget_usd * inr_per_usd, 2)
+    else:
+        budget_usd = round(budget_inr / inr_per_usd, 2) if raw_inr else DEFAULT_AI_BUDGET_USD
+
+    raw_dur = (os.environ.get("AI_VIDEO_DURATION_SEC") or "").strip()
+    try:
+        duration_sec = int(raw_dur) if raw_dur else DEFAULT_AI_VIDEO_DURATION_SEC
+    except ValueError:
+        duration_sec = DEFAULT_AI_VIDEO_DURATION_SEC
+    duration_sec = max(3, min(15, duration_sec))
+
+    raw_res = (os.environ.get("AI_VIDEO_RESOLUTION") or DEFAULT_AI_VIDEO_RESOLUTION).strip().lower()
+    resolution = raw_res if raw_res in OMNI_VIDEO_PRICE_PER_SEC_USD else DEFAULT_AI_VIDEO_RESOLUTION
+
+    return {
+        "duration_sec": duration_sec,
+        "resolution": resolution,
+        "budget_inr": round(budget_inr, 2),
+        "budget_usd": round(budget_usd, 2),
+        "inr_per_usd": round(inr_per_usd, 2),
+    }
+
+
+def estimate_omni_video_cost_usd(duration_sec: int, resolution: str) -> float:
+    rate = OMNI_VIDEO_PRICE_PER_SEC_USD.get((resolution or "").strip().lower(), OMNI_VIDEO_PRICE_PER_SEC_USD["720p"])
+    return round(max(1, int(duration_sec)) * rate, 4)
+
+
+def _current_budget_month() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m")
+
+
+def load_ai_budget_state(settings: dict[str, Any] | None = None) -> dict[str, Any]:
+    cfg = settings or get_ai_video_settings()
+    month = _current_budget_month()
+    raw: dict[str, Any] = load_json(AI_BUDGET_FILE, {}) if AI_BUDGET_FILE.exists() else {}
+    if not isinstance(raw, dict) or raw.get("month") != month:
+        return {
+            "month": month,
+            "budget_inr": cfg["budget_inr"],
+            "budget_usd": cfg["budget_usd"],
+            "inr_per_usd": cfg["inr_per_usd"],
+            "spent_usd": 0.0,
+            "spent_inr": 0.0,
+            "videos_generated": 0,
+            "alert_80_sent": False,
+            "alert_cap_sent": False,
+            "history": [],
+        }
+    spent_usd = round(max(0.0, float(raw.get("spent_usd") or 0.0)), 4)
+    return {
+        "month": month,
+        "budget_inr": cfg["budget_inr"],
+        "budget_usd": cfg["budget_usd"],
+        "inr_per_usd": cfg["inr_per_usd"],
+        "spent_usd": spent_usd,
+        "spent_inr": round(spent_usd * cfg["inr_per_usd"], 2),
+        "videos_generated": int(raw.get("videos_generated") or 0),
+        "alert_80_sent": bool(raw.get("alert_80_sent")),
+        "alert_cap_sent": bool(raw.get("alert_cap_sent")),
+        "history": raw.get("history") if isinstance(raw.get("history"), list) else [],
+    }
+
+
+def save_ai_budget_state(state: dict[str, Any]) -> None:
+    AI_BUDGET_FILE.parent.mkdir(parents=True, exist_ok=True)
+    tmp_file = AI_BUDGET_FILE.with_suffix(".json.tmp")
+    tmp_file.write_text(json.dumps(state, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    tmp_file.replace(AI_BUDGET_FILE)
+
+
+def send_telegram_budget_alert(message: str) -> bool:
+    token = (os.environ.get("TELEGRAM_BOT_TOKEN") or "").strip()
+    chat_id = (
+        os.environ.get("TELEGRAM_STAGING_CHAT_ID")
+        or os.environ.get("ADMIN_CHAT_ID")
+        or ""
+    ).strip()
+    if not token or not chat_id:
+        print(f"[budget-alert] (Telegram not configured) {message}")
+        return False
+    try:
+        resp = requests.post(
+            f"https://api.telegram.org/bot{token}/sendMessage",
+            json={
+                "chat_id": chat_id,
+                "text": message,
+                "disable_web_page_preview": True,
+            },
+            timeout=15,
+        )
+        if resp.status_code == 200:
+            print("[budget-alert] Sent Telegram budget notification.")
+            return True
+        print(f"[warn] Telegram budget alert HTTP {resp.status_code}: {resp.text[:120]}")
+    except Exception as exc:
+        print(f"[warn] Telegram budget alert error: {exc}")
+    return False
+
+
+def check_ai_video_budget(est_cost_usd: float, settings: dict[str, Any] | None = None) -> tuple[bool, str, dict[str, Any]]:
+    """
+    Pre-flight hard guard BEFORE any paid Gemini Omni video API call.
+    Blocks the call whenever spent_usd + est_cost_usd exceeds the configured ₹101 ($1.18) monthly cap.
+    """
+    cfg = settings or get_ai_video_settings()
+    state = load_ai_budget_state(cfg)
+    spent_usd = float(state["spent_usd"])
+    budget_usd = float(state["budget_usd"])
+    budget_inr = float(state["budget_inr"])
+    inr_per_usd = float(state["inr_per_usd"])
+    projected_usd = round(spent_usd + est_cost_usd, 4)
+
+    if projected_usd > budget_usd + 1e-9:
+        spent_inr = round(spent_usd * inr_per_usd, 1)
+        next_inr = round(est_cost_usd * inr_per_usd, 1)
+        reason = (
+            f"Hard budget cap reached: spent ${spent_usd:.2f} (₹{spent_inr:.0f}) + "
+            f"next ${est_cost_usd:.2f} (₹{next_inr:.0f}) > limit ${budget_usd:.2f} (₹{budget_inr:.0f})"
+        )
+        print(f"[budget] BLOCKED paid AI video call — {reason}")
+        if not state.get("alert_cap_sent"):
+            state["alert_cap_sent"] = True
+            save_ai_budget_state(state)
+            send_telegram_budget_alert(
+                f"🛑 BharatBazaro AI Video Budget Cap Reached ({state['month']})\n\n"
+                f"• Monthly Spend: ${spent_usd:.2f} / ${budget_usd:.2f} (₹{spent_inr:.0f} / ₹{budget_inr:.0f})\n"
+                f"• Paid AI Videos Generated: {state['videos_generated']}\n"
+                f"• Blocked Next Clip: ${est_cost_usd:.2f} (₹{next_inr:.0f})\n\n"
+                f"Paid Gemini video calls are automatically paused for this month so you will NOT be charged extra. "
+                f"Remaining shorts will use the free clean motion fallback."
+            )
+        return False, reason, state
+    return True, "", state
+
+
+def record_ai_video_spend(
+    est_cost_usd: float,
+    deal: dict[str, Any],
+    lang: str,
+    duration_sec: int,
+    resolution: str,
+    settings: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    cfg = settings or get_ai_video_settings()
+    state = load_ai_budget_state(cfg)
+    inr_per_usd = float(state["inr_per_usd"])
+    budget_usd = float(state["budget_usd"])
+    budget_inr = float(state["budget_inr"])
+
+    new_spent_usd = round(float(state["spent_usd"]) + est_cost_usd, 4)
+    new_spent_inr = round(new_spent_usd * inr_per_usd, 2)
+    state["spent_usd"] = new_spent_usd
+    state["spent_inr"] = new_spent_inr
+    state["videos_generated"] = int(state.get("videos_generated") or 0) + 1
+    history = list(state.get("history") or [])
+    history.append(
+        {
+            "timestamp_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "asin": deal.get("asin", ""),
+            "lang": lang,
+            "model": GEMINI_VIDEO_MODEL,
+            "duration_sec": duration_sec,
+            "resolution": resolution,
+            "cost_usd": round(est_cost_usd, 4),
+            "cost_inr": round(est_cost_usd * inr_per_usd, 2),
+        }
+    )
+    state["history"] = history[-50:]
+
+    pct_used = (new_spent_usd / budget_usd * 100.0) if budget_usd > 0 else 100.0
+    if pct_used >= 80.0 and not state.get("alert_80_sent"):
+        state["alert_80_sent"] = True
+        save_ai_budget_state(state)
+        remaining_usd = max(0.0, round(budget_usd - new_spent_usd, 2))
+        remaining_inr = round(remaining_usd * inr_per_usd, 0)
+        send_telegram_budget_alert(
+            f"⚠️ BharatBazaro AI Video Budget Alert ({pct_used:.0f}% Used)\n\n"
+            f"• Monthly Spend: ${new_spent_usd:.2f} / ${budget_usd:.2f} (₹{new_spent_inr:.0f} / ₹{budget_inr:.0f})\n"
+            f"• Remaining: ${remaining_usd:.2f} (₹{remaining_inr:.0f})\n"
+            f"• Paid AI Videos Generated: {state['videos_generated']}\n\n"
+            f"Auto-stop is active: paid calls will automatically halt before exceeding ₹{budget_inr:.0f} (${budget_usd:.2f})."
+        )
+    else:
+        save_ai_budget_state(state)
+    return state
+
+
 def generate_talking_video_with_gemini(
     deal: dict[str, Any],
     presenter: dict[str, Any],
@@ -1372,13 +1609,27 @@ def generate_talking_video_with_gemini(
     diag: dict[str, str] | None = None,
 ) -> Path | None:
     """
-    Directly create a genuine 10-second 9:16 talking Indian saleswoman video via Gemini Omni Flash
+    Directly create a genuine 9:16 talking Indian saleswoman video via Gemini Omni Flash
     (Interactions API text-to-video — NO static image distortion, real native lip-sync, hand gestures, and product demo).
+    Enforces the monthly ₹101 ($1.18 USD) hard spending cap BEFORE making any paid API request.
     """
-    api_key = (os.environ.get("GEMINI_API_KEY") or "").strip()
+    paid_key = (os.environ.get("GEMINI_PAID_API") or "").strip()
+    api_key = paid_key or (os.environ.get("GEMINI_API_KEY") or "").strip()
+    key_source = "GEMINI_PAID_API" if paid_key else "GEMINI_API_KEY"
     if not api_key or (os.environ.get("ENABLE_AI_VIDEO") or "true").strip().lower() in {"0", "false", "no"}:
         if diag is not None:
-            diag["omni_note"] = "Missing GEMINI_API_KEY" if not api_key else "Disabled via ENABLE_AI_VIDEO"
+            diag["omni_note"] = "Missing GEMINI_PAID_API / GEMINI_API_KEY" if not api_key else "Disabled via ENABLE_AI_VIDEO"
+        return None
+
+    cfg = get_ai_video_settings()
+    duration_sec = int(cfg["duration_sec"])
+    resolution = str(cfg["resolution"])
+    est_cost_usd = estimate_omni_video_cost_usd(duration_sec, resolution)
+
+    allowed, block_reason, _budget_state = check_ai_video_budget(est_cost_usd, settings=cfg)
+    if not allowed:
+        if diag is not None:
+            diag["omni_note"] = block_reason
         return None
 
     direct_script = build_direct_video_script(deal, lang, presenter=presenter)
@@ -1399,12 +1650,13 @@ def generate_talking_video_with_gemini(
         "User-Agent": "aistudio-build",
     }
     base_url = "https://generativelanguage.googleapis.com/v1beta/interactions"
+    duration_token = f"{duration_sec}s"
 
-    # Attempt 1: Pure Direct Text-to-Video (10s, synchronous — matches official Interactions API spec!)
-    # Attempt 2: Pure Direct Text-to-Video (8s, async background polling if sync timed out or returned 202)
+    # Attempt 1: Pure Direct Text-to-Video (configured duration/resolution, synchronous)
+    # Attempt 2: Pure Direct Text-to-Video (configured duration/resolution, async background polling)
     attempts: list[tuple[str, dict[str, Any], int]] = [
         (
-            "Direct 10s Text-to-Video (sync)",
+            f"Direct {duration_token} {resolution} Text-to-Video (sync)",
             {
                 "model": GEMINI_VIDEO_MODEL,
                 "input": director_prompt,
@@ -1414,14 +1666,14 @@ def generate_talking_video_with_gemini(
                 "response_format": {
                     "type": "video",
                     "aspect_ratio": "9:16",
-                    "duration": "10s",
-                    "resolution": "720p",
+                    "duration": duration_token,
+                    "resolution": resolution,
                 },
             },
             240,
         ),
         (
-            "Direct 8s Text-to-Video (async)",
+            f"Direct {duration_token} {resolution} Text-to-Video (async)",
             {
                 "model": GEMINI_VIDEO_MODEL,
                 "input": director_prompt,
@@ -1431,8 +1683,8 @@ def generate_talking_video_with_gemini(
                 "response_format": {
                     "type": "video",
                     "aspect_ratio": "9:16",
-                    "duration": "8s",
-                    "resolution": "720p",
+                    "duration": duration_token,
+                    "resolution": resolution,
                 },
             },
             90,
@@ -1442,7 +1694,10 @@ def generate_talking_video_with_gemini(
     last_err = ""
     for label, payload, req_timeout in attempts:
         try:
-            print(f"[video] Requesting {label} via {GEMINI_VIDEO_MODEL} ({presenter['name']}, {lang})...")
+            print(
+                f"[video] Requesting {label} via {GEMINI_VIDEO_MODEL} "
+                f"({presenter['name']}, {lang}, key={key_source}, est. ${est_cost_usd:.2f} / ₹{est_cost_usd * cfg['inr_per_usd']:.0f})..."
+            )
             resp = requests.post(base_url, json=payload, headers=headers, timeout=req_timeout)
             if resp.status_code not in (200, 201, 202):
                 err_detail = ""
@@ -1500,9 +1755,26 @@ def generate_talking_video_with_gemini(
                 continue
 
             if out_mp4.exists() and out_mp4.stat().st_size > 16384:
-                print(f"[video] Generated direct real talking saleswoman video via {GEMINI_VIDEO_MODEL} ({out_mp4.stat().st_size // 1024} KB)")
+                updated_budget = record_ai_video_spend(
+                    est_cost_usd,
+                    deal=deal,
+                    lang=lang,
+                    duration_sec=duration_sec,
+                    resolution=resolution,
+                    settings=cfg,
+                )
+                print(
+                    f"[video] Generated direct real talking saleswoman video via {GEMINI_VIDEO_MODEL} "
+                    f"({out_mp4.stat().st_size // 1024} KB) | Monthly spend: "
+                    f"${updated_budget['spent_usd']:.2f}/${updated_budget['budget_usd']:.2f} "
+                    f"(₹{updated_budget['spent_inr']:.0f}/₹{updated_budget['budget_inr']:.0f})"
+                )
                 if diag is not None:
-                    diag["video_engine"] = f"Direct AI Video ({GEMINI_VIDEO_MODEL})"
+                    diag["video_engine"] = f"Direct AI Video ({GEMINI_VIDEO_MODEL} {duration_token} {resolution})"
+                    diag["omni_note"] = (
+                        f"Spent ${est_cost_usd:.2f} (Monthly: ${updated_budget['spent_usd']:.2f}/"
+                        f"${updated_budget['budget_usd']:.2f} ≈ ₹{updated_budget['spent_inr']:.0f}/₹{updated_budget['budget_inr']:.0f})"
+                    )
                 return out_mp4
         except Exception as exc:
             last_err = f"{GEMINI_VIDEO_MODEL} exception: {str(exc)[:140]}"
@@ -1513,6 +1785,256 @@ def generate_talking_video_with_gemini(
     return None
 
 
+def get_ai_video_provider_order() -> list[str]:
+    """
+    Determine AI video engine priority. Defaults to 'opensource,gemini' so FREE open-source
+    talking-head/video models run first and preserve the paid ₹101 Gemini budget.
+    """
+    raw = (os.environ.get("AI_VIDEO_PROVIDER_ORDER") or DEFAULT_AI_VIDEO_PROVIDER_ORDER).strip().lower()
+    order: list[str] = []
+    for token in raw.split(","):
+        item = token.strip()
+        if item in {"opensource", "gemini"} and item not in order:
+            order.append(item)
+    return order or ["opensource", "gemini"]
+
+
+def _extract_gradio_video_ref(result: Any) -> str | None:
+    if isinstance(result, str):
+        return result if result.strip() else None
+    if isinstance(result, dict):
+        for key in ("video", "path", "url", "name"):
+            val = result.get(key)
+            if isinstance(val, str) and val.strip():
+                return val.strip()
+            if isinstance(val, dict):
+                nested = _extract_gradio_video_ref(val)
+                if nested:
+                    return nested
+    if isinstance(result, (list, tuple)):
+        for item in result:
+            found = _extract_gradio_video_ref(item)
+            if found and (found.lower().endswith((".mp4", ".webm", ".mov")) or "http" in found or Path(found).exists()):
+                return found
+    return None
+
+
+def _select_gradio_talking_endpoint(api_info: dict[str, Any]) -> tuple[str | None, dict[str, Any]]:
+    """
+    Inspect a Gradio Space API schema and pick the endpoint that accepts BOTH an image
+    and an audio file (for Speech-to-Video / Talking-Head lip-sync models).
+    """
+    endpoints: list[tuple[str, dict[str, Any]]] = []
+    named = api_info.get("named_endpoints") if isinstance(api_info, dict) else None
+    if isinstance(named, dict):
+        for name, spec in named.items():
+            if isinstance(spec, dict):
+                endpoints.append((str(name), spec))
+    unnamed = api_info.get("unnamed_endpoints") if isinstance(api_info, dict) else None
+    if isinstance(unnamed, dict):
+        for name, spec in unnamed.items():
+            if isinstance(spec, dict):
+                endpoints.append((str(name), spec))
+
+    for ep_name, spec in endpoints:
+        params = spec.get("parameters") or []
+        if not isinstance(params, list) or not params:
+            continue
+        img_param = None
+        aud_param = None
+        prompt_param = None
+        for p in params:
+            if not isinstance(p, dict):
+                continue
+            pname = str(p.get("parameter_name") or p.get("label") or "").lower()
+            comp = str(p.get("component") or "").lower()
+            if img_param is None and (
+                "image" in comp
+                or any(tok in pname for tok in ("image", "img", "portrait", "source_image", "avatar", "face"))
+            ):
+                img_param = p
+            elif aud_param is None and (
+                "audio" in comp
+                or any(tok in pname for tok in ("audio", "speech", "voice", "driven_audio", "wav"))
+            ):
+                aud_param = p
+            elif prompt_param is None and ("text" in comp or "prompt" in pname):
+                prompt_param = p
+        if img_param and aud_param:
+            return ep_name, {
+                "params": params,
+                "img_param": img_param,
+                "aud_param": aud_param,
+                "prompt_param": prompt_param,
+            }
+    return None, {}
+
+
+def _prepare_short_wav_for_space(ffmpeg_bin: str, narration: Path, work_dir: Path, max_sec: float = 12.0) -> Path | None:
+    wav_path = work_dir / "space_voice_16k.wav"
+    cmd = [
+        ffmpeg_bin,
+        "-y",
+        "-i",
+        str(narration),
+        "-t",
+        f"{max_sec:.2f}",
+        "-ac",
+        "1",
+        "-ar",
+        "16000",
+        "-c:a",
+        "pcm_s16le",
+        str(wav_path),
+    ]
+    try:
+        subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+        if wav_path.exists() and wav_path.stat().st_size > 4096:
+            return wav_path
+    except Exception:
+        pass
+    return None
+
+
+def generate_talking_video_with_hf_spaces(
+    ffmpeg_bin: str,
+    deal: dict[str, Any],
+    presenter: dict[str, Any],
+    narration: Path | None,
+    lang: str,
+    work_dir: Path,
+    diag: dict[str, str] | None = None,
+) -> Path | None:
+    """
+    Tier 1A (FREE ₹0): Open-source Audio-Driven Talking Saleswoman via Hugging Face ZeroGPU Spaces
+    (e.g. Wan-AI/Wan2.2-S2V, vinthony/SadTalker) using our presenter portrait + Hindi/English voiceover
+    for genuine lip-sync and head motion without spending Gemini paid budget.
+    """
+    if (os.environ.get("ENABLE_OPENSOURCE_VIDEO") or "true").strip().lower() in {"0", "false", "no"}:
+        return None
+    if (os.environ.get("ENABLE_HF_SPACES") or "true").strip().lower() in {"0", "false", "no"}:
+        return None
+
+    presenter_img = presenter.get("image_path")
+    if not presenter_img or not Path(presenter_img).exists() or not narration or not narration.exists():
+        return None
+
+    try:
+        from gradio_client import Client, handle_file  # type: ignore
+    except Exception:
+        if diag is not None:
+            diag["opensource_space_note"] = "gradio_client not installed"
+        return None
+
+    wav_path = _prepare_short_wav_for_space(ffmpeg_bin, narration, work_dir, max_sec=12.0)
+    if not wav_path:
+        return None
+
+    raw_spaces = (os.environ.get("HF_TALKING_SPACES") or "").strip()
+    spaces = [s.strip() for s in raw_spaces.split(",") if s.strip()] if raw_spaces else list(DEFAULT_HF_TALKING_SPACES)
+    hf_token = (os.environ.get("HF_TOKEN") or "").strip() or None
+    space_timeout = max(30, min(240, int(os.environ.get("HF_SPACE_TIMEOUT_SEC") or "120")))
+
+    prompt_text = (
+        f"Friendly young Indian woman presenter ({presenter['name']}) speaking naturally into a smartphone camera "
+        f"in warm window daylight, explaining a great deal on {deal['title']} with lively facial expressions and head gestures."
+    )
+
+    last_err = ""
+    for space_id in spaces:
+        result_box: dict[str, Any] = {}
+
+        def _invoke_space(target_space: str = space_id) -> None:
+            try:
+                client = Client(target_space, token=hf_token, verbose=False)
+                api_info = client.view_api(return_format="dict")
+                ep_name, meta = _select_gradio_talking_endpoint(api_info)
+                if not ep_name:
+                    result_box["error"] = f"{target_space}: no image+audio endpoint found"
+                    return
+
+                img_key = meta["img_param"].get("parameter_name")
+                aud_key = meta["aud_param"].get("parameter_name")
+                prompt_key = meta["prompt_param"].get("parameter_name") if meta.get("prompt_param") else None
+
+                kwargs: dict[str, Any] = {}
+                can_use_kwargs = bool(img_key and aud_key)
+                if can_use_kwargs:
+                    for p in meta["params"]:
+                        pname = p.get("parameter_name")
+                        if not pname:
+                            continue
+                        if pname == img_key:
+                            kwargs[pname] = handle_file(str(presenter_img))
+                        elif pname == aud_key:
+                            kwargs[pname] = handle_file(str(wav_path))
+                        elif prompt_key and pname == prompt_key:
+                            kwargs[pname] = prompt_text
+                        elif p.get("parameter_has_default"):
+                            kwargs[pname] = p.get("parameter_default")
+
+                if ep_name.startswith("/"):
+                    pred = client.predict(api_name=ep_name, **kwargs) if can_use_kwargs else client.predict(
+                        handle_file(str(presenter_img)),
+                        handle_file(str(wav_path)),
+                        api_name=ep_name,
+                    )
+                else:
+                    pred = client.predict(fn_index=int(ep_name), **kwargs) if (can_use_kwargs and ep_name.isdigit()) else client.predict(
+                        handle_file(str(presenter_img)),
+                        handle_file(str(wav_path)),
+                    )
+                result_box["result"] = pred
+            except Exception as exc:
+                result_box["error"] = f"{target_space}: {str(exc)[:140]}"
+
+        import threading
+
+        print(f"[video] Trying FREE open-source talking Space ({space_id}, {presenter['name']}, {lang})...")
+        worker = threading.Thread(target=_invoke_space, daemon=True)
+        worker.start()
+        worker.join(timeout=space_timeout)
+        if worker.is_alive():
+            last_err = f"{space_id}: timed out after {space_timeout}s"
+            print(f"[info] {last_err}")
+            continue
+        if result_box.get("error"):
+            last_err = str(result_box["error"])
+            print(f"[info] {last_err}")
+            continue
+
+        video_ref = _extract_gradio_video_ref(result_box.get("result"))
+        if not video_ref:
+            last_err = f"{space_id}: returned no video file"
+            print(f"[info] {last_err}")
+            continue
+
+        out_mp4 = work_dir / "ai_presenter_hf_space.mp4"
+        try:
+            if video_ref.startswith(("http://", "https://")):
+                dl = requests.get(video_ref, timeout=90)
+                if dl.status_code == 200 and len(dl.content) > 16384:
+                    out_mp4.write_bytes(dl.content)
+            else:
+                src_path = Path(video_ref)
+                if src_path.exists() and src_path.stat().st_size > 16384:
+                    shutil.copy2(src_path, out_mp4)
+        except Exception as exc:
+            last_err = f"{space_id} download error: {str(exc)[:100]}"
+            continue
+
+        if out_mp4.exists() and out_mp4.stat().st_size > 16384:
+            print(f"[video] Generated FREE open-source talking video via HF Space {space_id} ({out_mp4.stat().st_size // 1024} KB)")
+            if diag is not None:
+                diag["video_engine"] = f"Open-Source Talking Space ({space_id})"
+                diag["opensource_space_note"] = f"FREE ₹0 via {space_id}"
+            return out_mp4
+
+    if diag is not None and last_err:
+        diag["opensource_space_note"] = last_err
+    return None
+
+
 def generate_talking_video_with_opensource_hf(
     deal: dict[str, Any],
     presenter: dict[str, Any],
@@ -1520,39 +2042,84 @@ def generate_talking_video_with_opensource_hf(
     work_dir: Path,
     diag: dict[str, str] | None = None,
 ) -> Path | None:
-    """Optional Tier-2 free open-source direct Text-to-Video via Hugging Face Inference Router (Wan2.2 / Wan2.1)."""
+    """
+    Tier 1B (FREE HF Monthly Credits): Open-source direct Text-to-Video via Hugging Face
+    Inference Providers (Wan2.2-TI2V-5B / Wan2.1-T2V-14B / LTX-Video via InferenceClient).
+    """
+    if (os.environ.get("ENABLE_OPENSOURCE_VIDEO") or "true").strip().lower() in {"0", "false", "no"}:
+        return None
     hf_token = (os.environ.get("HF_TOKEN") or "").strip()
     if not hf_token:
+        if diag is not None:
+            diag["hf_note"] = "Skipped HF InferenceClient (HF_TOKEN not set)"
         return None
 
+    prompt = (
+        f"Vertical 9:16 smartphone UGC product review video in soft natural daylight inside a modern Indian home. "
+        f"A friendly 25-year-old Indian woman ({presenter['name']}) smiles warmly and talks enthusiastically into the camera "
+        f"with natural lip movements, blinking, and expressive hand gestures while holding up and showing "
+        f"a {deal['title']} toward the lens. Natural handheld motion, realistic skin texture, no on-screen text."
+    )
+
+    candidate_models: list[str] = []
+    for m in (OPEN_SOURCE_VIDEO_MODEL, *OPEN_SOURCE_VIDEO_FALLBACK_MODELS):
+        if m and m not in candidate_models:
+            candidate_models.append(m)
+
+    last_err = ""
+    # Path 1: Official huggingface_hub.InferenceClient (supports provider="auto" -> fal-ai / replicate / novita / wavespeed)
     try:
-        url = f"https://router.huggingface.co/hf-inference/models/{OPEN_SOURCE_VIDEO_MODEL}"
-        prompt = (
-            f"Vertical 9:16 smartphone UGC product review video in soft natural daylight. "
-            f"A friendly young Indian woman ({presenter['name']}) smiles warmly and talks enthusiastically into the camera "
-            f"with natural lip movements, blinking, and expressive hand gestures while holding up and showing "
-            f"a {deal['title']} toward the lens. Natural handheld motion, realistic skin texture, no text overlays."
-        )
-        print(f"[video] Trying open-source direct text-to-video ({OPEN_SOURCE_VIDEO_MODEL})...")
-        resp = requests.post(
-            url,
-            headers={"Authorization": f"Bearer {hf_token}", "Content-Type": "application/json"},
-            json={"inputs": prompt},
-            timeout=180,
-        )
-        if resp.status_code == 200 and len(resp.content) > 16384 and "video" in (resp.headers.get("content-type") or ""):
-            out_mp4 = work_dir / "ai_presenter_opensource.mp4"
-            out_mp4.write_bytes(resp.content)
-            print(f"[video] Generated direct open-source video via {OPEN_SOURCE_VIDEO_MODEL} ({len(resp.content) // 1024} KB)")
-            if diag is not None:
-                diag["video_engine"] = f"Open-Source Direct Video ({OPEN_SOURCE_VIDEO_MODEL})"
-            return out_mp4
-        msg = f"HF {OPEN_SOURCE_VIDEO_MODEL} HTTP {resp.status_code}"
-        print(f"[info] {msg}")
-        if diag is not None:
-            diag["hf_note"] = msg
-    except Exception as exc:
-        print(f"[info] Open-source T2V fallback skipped: {exc}")
+        from huggingface_hub import InferenceClient  # type: ignore
+
+        hf_provider = (os.environ.get("HF_VIDEO_PROVIDER") or "auto").strip() or "auto"
+        client = InferenceClient(provider=hf_provider, api_key=hf_token, timeout=220)
+        for model_id in candidate_models:
+            try:
+                print(f"[video] Trying open-source video via HF InferenceClient ({model_id}, provider={hf_provider})...")
+                video_obj = client.text_to_video(prompt=prompt, model=model_id)
+                video_bytes = video_obj if isinstance(video_obj, (bytes, bytearray)) else video_obj.read()
+                if video_bytes and len(video_bytes) > 16384:
+                    out_mp4 = work_dir / "ai_presenter_opensource.mp4"
+                    out_mp4.write_bytes(bytes(video_bytes))
+                    print(
+                        f"[video] Generated FREE open-source video via {model_id} "
+                        f"({out_mp4.stat().st_size // 1024} KB)"
+                    )
+                    if diag is not None:
+                        diag["video_engine"] = f"Open-Source Direct Video ({model_id})"
+                        diag["hf_note"] = f"FREE HF credits via {model_id} ({hf_provider})"
+                    return out_mp4
+            except Exception as exc:
+                last_err = f"HF {model_id}: {str(exc)[:140]}"
+                print(f"[info] {last_err}")
+    except ImportError:
+        # Path 2: Lightweight direct HTTP fallback when huggingface_hub isn't installed
+        for model_id in candidate_models:
+            try:
+                url = f"https://router.huggingface.co/hf-inference/models/{model_id}"
+                print(f"[video] Trying open-source direct text-to-video ({model_id})...")
+                resp = requests.post(
+                    url,
+                    headers={"Authorization": f"Bearer {hf_token}", "Content-Type": "application/json"},
+                    json={"inputs": prompt},
+                    timeout=180,
+                )
+                if resp.status_code == 200 and len(resp.content) > 16384 and "video" in (resp.headers.get("content-type") or ""):
+                    out_mp4 = work_dir / "ai_presenter_opensource.mp4"
+                    out_mp4.write_bytes(resp.content)
+                    print(f"[video] Generated open-source video via {model_id} ({len(resp.content) // 1024} KB)")
+                    if diag is not None:
+                        diag["video_engine"] = f"Open-Source Direct Video ({model_id})"
+                        diag["hf_note"] = f"FREE HF router via {model_id}"
+                    return out_mp4
+                last_err = f"HF {model_id} HTTP {resp.status_code}"
+                print(f"[info] {last_err}")
+            except Exception as exc:
+                last_err = f"HF {model_id}: {str(exc)[:120]}"
+                print(f"[info] {last_err}")
+
+    if diag is not None and last_err:
+        diag["hf_note"] = last_err
     return None
 
 
@@ -2102,17 +2669,37 @@ def render_deal(
         product_img = fetch_product_image(deal, diag=diag)
         bgm = pick_bgm_path(deal.get("bgm", ""))
 
-        # Tier 1: Direct 10s Gemini Omni Flash Text-to-Video (real talking Indian saleswoman + native lip-sync, NO static image!)
-        ai_video = generate_talking_video_with_gemini(deal, presenter, product_img, script, lang, work_dir, diag=diag)
-        # Tier 2: Optional open-source direct Text-to-Video (Wan2.2 via Hugging Face Router when HF_TOKEN is set)
-        if ai_video is None:
-            ai_video = generate_talking_video_with_opensource_hf(deal, presenter, product_img, work_dir, diag=diag)
+        ai_video: Path | None = None
+        direct_narration: Path | None = None
+        provider_order = get_ai_video_provider_order()
+        print(f"[video] AI provider order: {' -> '.join(provider_order)}")
+
+        for provider in provider_order:
+            if ai_video is not None:
+                break
+            if provider == "opensource":
+                # Tier 1A (FREE ₹0): Audio-driven talking-head open-source HF ZeroGPU Spaces (Wan2.2-S2V / SadTalker)
+                direct_narration = direct_narration or synthesize_voiceover(
+                    build_direct_video_script(deal, lang, presenter=presenter), deal, lang, work_dir
+                )
+                ai_video = generate_talking_video_with_hf_spaces(
+                    ffmpeg_bin, deal, presenter, direct_narration, lang, work_dir, diag=diag
+                )
+                # Tier 1B (FREE HF Credits): Open-source direct Text-to-Video via HF InferenceClient (Wan2.2 / LTX-Video)
+                if ai_video is None:
+                    ai_video = generate_talking_video_with_opensource_hf(deal, presenter, product_img, work_dir, diag=diag)
+            elif provider == "gemini":
+                # Tier 2 (Paid ₹101 Hard Cap): Direct Gemini Omni Flash Text-to-Video (native lip-sync + hand gestures)
+                ai_video = generate_talking_video_with_gemini(deal, presenter, product_img, script, lang, work_dir, diag=diag)
 
         if ai_video is not None:
             hud_overlay = render_ai_video_hud_overlay(deal, presenter, product_img, work_dir)
-            narration = None if has_audio_stream(ai_video) else synthesize_voiceover(
-                build_direct_video_script(deal, lang, presenter=presenter), deal, lang, work_dir
-            )
+            if has_audio_stream(ai_video):
+                narration = None
+            else:
+                narration = direct_narration or synthesize_voiceover(
+                    build_direct_video_script(deal, lang, presenter=presenter), deal, lang, work_dir
+                )
             compose_ai_video_ffmpeg(ffmpeg_bin, ai_video, hud_overlay, narration, bgm, output_mp4)
         else:
             # Tier 3: Clean, zero-artifact studio showcase fallback (NO fake mouth/eye painting!)
@@ -2142,8 +2729,16 @@ def write_github_step_summary(rows: list[dict[str, str]]) -> None:
     summary_path = (os.environ.get("GITHUB_STEP_SUMMARY") or "").strip()
     if not summary_path or not rows:
         return
+    budget = load_ai_budget_state()
     lines = [
         "### BharatBazaro 9:16 Deal Shorts Render Report",
+        "",
+        (
+            f"**Monthly AI Video Budget ({budget['month']}):** "
+            f"`${budget['spent_usd']:.2f} / ${budget['budget_usd']:.2f}` "
+            f"(`₹{budget['spent_inr']:.0f} / ₹{budget['budget_inr']:.0f}` hard cap, "
+            f"{budget['videos_generated']} paid AI video(s) rendered)"
+        ),
         "",
         "| ASIN | Lang | Presenter | Product Photo Source | Video Animation Engine | Notes |",
         "| :--- | :--- | :--- | :--- | :--- | :--- |",
@@ -2186,6 +2781,38 @@ def parse_languages(lang_arg: str, langs_arg: str, from_queue: bool, default_lan
     return [fallback]
 
 
+def parse_lang_plan(plan_arg: str, max_videos: int = 0) -> list[str]:
+    """
+    Parse a daily language quota plan such as 'hi:2,en:1' or 'hi,hi,en'
+    into an ordered list of video language slots (e.g. ['hi', 'hi', 'en']).
+    """
+    slots: list[str] = []
+    for raw_token in (plan_arg or "").split(","):
+        token = raw_token.strip().lower()
+        if not token:
+            continue
+        if ":" in token:
+            lang_code, count_str = token.split(":", 1)
+            lang_code = lang_code.strip()
+            if lang_code not in {"hi", "en"}:
+                continue
+            try:
+                count = max(0, int(count_str.strip()))
+            except ValueError:
+                count = 1
+            slots.extend([lang_code] * count)
+        elif token in {"hi", "en"}:
+            slots.append(token)
+    if max_videos > 0 and slots:
+        if len(slots) >= max_videos:
+            return slots[:max_videos]
+        # Repeat pattern cleanly if user manually asks for more than len(slots)
+        base = list(slots)
+        while len(slots) < max_videos:
+            slots.append(base[len(slots) % len(base)])
+    return slots
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Render 9:16 BharatBazaro Deal Shorts")
     parser.add_argument("--from-queue", action="store_true", help="Render top eligible deals from queue/curated list")
@@ -2195,9 +2822,16 @@ def main() -> int:
         "--langs",
         type=str,
         default="",
-        help="Comma-separated narration languages per deal (e.g. hi,en for 3 Hindi + 3 English = 6 videos)",
+        help="Comma-separated narration languages per deal (e.g. hi,en)",
+    )
+    parser.add_argument(
+        "--lang-plan",
+        type=str,
+        default="",
+        help="Daily language quota across queue deals (e.g. hi:2,en:1 for 2 Hindi + 1 English = 3 videos total)",
     )
     parser.add_argument("--max-deals", type=int, default=3, help="Maximum number of deals to render")
+    parser.add_argument("--max-videos", type=int, default=0, help="Hard cap on total videos rendered in this run")
     parser.add_argument("--force", action="store_true", help="Re-render deals even if rendered within last 7 days")
     args = parser.parse_args()
 
@@ -2209,6 +2843,9 @@ def main() -> int:
     rendered_state: dict[str, Any] = load_json(RENDERED_ASINS_FILE, {})
     now_epoch = int(time.time())
     ffmpeg_bin = find_ffmpeg()
+
+    plan_slots = parse_lang_plan(args.lang_plan, max_videos=max(0, args.max_videos)) if args.lang_plan.strip() else []
+    needed_deals = len(plan_slots) if plan_slots else max(1, args.max_deals)
 
     targets: list[dict[str, Any]] = []
     if args.asin:
@@ -2226,38 +2863,68 @@ def main() -> int:
                 if now_epoch - last_epoch < DEDUP_WINDOW_SECONDS:
                     continue
             targets.append(deal)
-            if len(targets) >= max(1, args.max_deals):
+            if len(targets) >= needed_deals:
                 break
 
     if not targets:
         print("[info] All deals in queue were already rendered within the last 7 days. Pass --force to re-render.")
         return 0
 
+    # Build ordered (deal, lang) render jobs
+    render_jobs: list[tuple[dict[str, Any], str]] = []
+    if plan_slots and not args.asin:
+        seen_pairs: set[tuple[str, str]] = set()
+        for idx, lang in enumerate(plan_slots):
+            deal = targets[idx % len(targets)]
+            pair = (deal["asin"], lang)
+            if pair in seen_pairs:
+                # Try to find another target deal not yet rendered in this language
+                alt = next((d for d in targets if (d["asin"], lang) not in seen_pairs), None)
+                if alt is None:
+                    continue
+                deal = alt
+                pair = (deal["asin"], lang)
+            seen_pairs.add(pair)
+            render_jobs.append((deal, lang))
+    else:
+        for deal in targets:
+            target_langs = parse_languages(args.lang, args.langs, args.from_queue, deal.get("default_lang") or "hi")
+            for lang in target_langs:
+                if args.max_videos > 0 and len(render_jobs) >= args.max_videos:
+                    break
+                render_jobs.append((deal, lang))
+            if args.max_videos > 0 and len(render_jobs) >= args.max_videos:
+                break
+
     rendered_count = 0
     lang_counts = {"hi": 0, "en": 0}
     summary_rows: list[dict[str, str]] = []
-    for deal in targets:
-        target_langs = parse_languages(args.lang, args.langs, args.from_queue, deal.get("default_lang") or "hi")
-        video_files: list[str] = []
-        for lang in target_langs:
-            print(f"[render] Starting {deal['asin']} ({lang}): {deal['title']}")
-            mp4_path, txt_path = render_deal(deal, lang, ffmpeg_bin, summary_rows=summary_rows)
-            video_files.append(mp4_path.name)
-            rendered_count += 1
-            lang_counts[lang] = lang_counts.get(lang, 0) + 1
-            print(f"[done] Rendered {mp4_path} and {txt_path}")
+    per_deal_results: dict[str, dict[str, Any]] = {}
+
+    for deal, lang in render_jobs:
+        print(f"[render] Starting {deal['asin']} ({lang}): {deal['title']}")
+        mp4_path, txt_path = render_deal(deal, lang, ffmpeg_bin, summary_rows=summary_rows)
+        rendered_count += 1
+        lang_counts[lang] = lang_counts.get(lang, 0) + 1
+        print(f"[done] Rendered {mp4_path} and {txt_path}")
+
+        asin = deal["asin"]
+        bucket = per_deal_results.setdefault(asin, {"deal": deal, "languages": [], "video_files": []})
+        if lang not in bucket["languages"]:
+            bucket["languages"].append(lang)
+        bucket["video_files"].append(mp4_path.name)
 
         now_dt = datetime.now(timezone.utc)
-        deal_diags = [r for r in summary_rows if r.get("asin") == deal["asin"]]
+        deal_diags = [r for r in summary_rows if r.get("asin") == asin]
         last_diag = deal_diags[-1] if deal_diags else {}
         diag_notes = "; ".join(v for k, v in last_diag.items() if k.endswith("_note") and v)
-        rendered_state[deal["asin"]] = {
+        rendered_state[asin] = {
             "rendered_at_epoch": int(now_dt.timestamp()),
             "rendered_at_iso": now_dt.strftime("%Y-%m-%dT%H:%M:%SZ"),
             "title": deal["title"],
-            "languages": target_langs,
-            "video_file": video_files[-1],
-            "video_files": video_files,
+            "languages": list(bucket["languages"]),
+            "video_file": bucket["video_files"][-1],
+            "video_files": list(bucket["video_files"]),
             "video_engine": last_diag.get("video_engine", ""),
             "product_source": last_diag.get("product_source", ""),
             "api_notes": diag_notes or "OK",

@@ -13,7 +13,7 @@ OUTPUT_DIR = ROOT_DIR / "output"
 def main() -> int:
     bot_token = (os.environ.get("TELEGRAM_BOT_TOKEN") or "").strip()
     chat_id = (os.environ.get("TELEGRAM_STAGING_CHAT_ID") or "").strip()
-    max_deliver = max(1, int(os.environ.get("MAX_DELIVER_SHORTS") or "6"))
+    max_deliver = max(1, int(os.environ.get("MAX_DELIVER_SHORTS") or "3"))
 
     if not bot_token or not chat_id:
         print("[telegram] TELEGRAM_BOT_TOKEN or TELEGRAM_STAGING_CHAT_ID not configured; skipping delivery.")

@@ -12,9 +12,21 @@ on:
         type: boolean
         default: false
       max_videos:
-        description: Deals per run (renders BOTH Hindi + English for each deal, e.g. 3 deals = 3 Hindi + 3 English = 6 videos)
+        description: Total daily videos to render (default 3 = 2 Hindi + 1 English)
         type: string
         default: "3"
+      lang_plan:
+        description: Daily language quota (default hi:2,en:1 = 2 Hindi + 1 English)
+        type: string
+        default: "hi:2,en:1"
+      provider_order:
+        description: AI video priority (opensource,gemini tries FREE models first to save ₹101 Gemini budget)
+        type: choice
+        default: "opensource,gemini"
+        options:
+          - "opensource,gemini"
+          - "gemini,opensource"
+          - "opensource"
 
 concurrency:
   group: leadforge-auto-shorts
@@ -48,21 +60,32 @@ jobs:
       - name: Install Python Dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install --upgrade requests pillow "edge-tts>=6.1.12" gtts imageio-ffmpeg google-api-python-client google-auth google-auth-oauthlib
+          pip install --upgrade requests pillow "edge-tts>=6.1.12" gtts imageio-ffmpeg google-api-python-client google-auth google-auth-oauthlib huggingface_hub gradio_client
 
-      - name: Render Daily Hindi + English Deal Shorts (3 Hindi + 3 English)
+      - name: Render Daily Shorts (2 Hindi + 1 English = 3 Videos Total)
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_PAID_API: ${{ secrets.GEMINI_PAID_API }}
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
           ENABLE_AI_VIDEO: "true"
+          ENABLE_OPENSOURCE_VIDEO: "true"
+          ENABLE_HF_SPACES: "true"
+          AI_VIDEO_PROVIDER_ORDER: ${{ github.event_name == 'workflow_dispatch' && inputs.provider_order || 'opensource,gemini' }}
+          AI_VIDEO_MONTHLY_BUDGET_INR: "101"
+          AI_VIDEO_MONTHLY_BUDGET_USD: "1.18"
+          AI_VIDEO_DURATION_SEC: "8"
+          AI_VIDEO_RESOLUTION: "720p"
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_STAGING_CHAT_ID: ${{ secrets.TELEGRAM_STAGING_CHAT_ID || secrets.ADMIN_CHAT_ID }}
           FORCE_RENDER: ${{ github.event_name == 'workflow_dispatch' && inputs.force_render || 'false' }}
-          MAX_DEALS: ${{ github.event_name == 'workflow_dispatch' && inputs.max_videos || '3' }}
+          MAX_VIDEOS: ${{ github.event_name == 'workflow_dispatch' && inputs.max_videos || '3' }}
+          LANG_PLAN: ${{ github.event_name == 'workflow_dispatch' && inputs.lang_plan || 'hi:2,en:1' }}
         run: |
           force_flag=""
           if [ "${FORCE_RENDER}" = "true" ]; then
             force_flag="--force"
           fi
-          python generate_deal_short.py --from-queue --max-deals "${MAX_DEALS}" --langs hi,en ${force_flag}
+          python generate_deal_short.py --from-queue --lang-plan "${LANG_PLAN}" --max-videos "${MAX_VIDEOS}" ${force_flag}
 
       - name: Upload rendered shorts to Google Drive
         env:
@@ -76,7 +99,7 @@ jobs:
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_STAGING_CHAT_ID: ${{ secrets.TELEGRAM_STAGING_CHAT_ID || secrets.ADMIN_CHAT_ID }}
-          MAX_DELIVER_SHORTS: "6"
+          MAX_DELIVER_SHORTS: "3"
         run: |
           python deliver_short.py || true
 
@@ -93,10 +116,10 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-      - name: Commit & Push Rendered ASINs State
+      - name: Commit & Push Rendered ASINs & AI Budget State
         if: always()
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add data/rendered_asins.json
-          git diff --cached --quiet || (git commit -m "chore(shorts): update rendered ASIN state [skip ci]" && git push origin main)
+          git add data/rendered_asins.json data/ai_budget.json
+          git diff --cached --quiet || (git commit -m "chore(shorts): update rendered ASIN and AI budget state [skip ci]" && git push origin main)
