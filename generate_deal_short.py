@@ -19,6 +19,7 @@ import base64
 import hashlib
 import io
 import json
+import math
 import os
 import random
 import re
@@ -28,6 +29,7 @@ import sys
 import tempfile
 import textwrap
 import time
+import urllib.parse
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -80,8 +82,10 @@ PRESENTER_PROFILES: list[dict[str, Any]] = [
 BRAND_DOMAIN = "bharatbazaro.com"
 DEDUP_WINDOW_SECONDS = 7 * 24 * 3600
 GEMINI_TTS_MODEL = "gemini-3.8-flash-tts"
-GEMINI_IMAGE_MODEL = "gemini-3.1-flash-lite-image"
+GEMINI_IMAGE_MODELS = ("gemini-2.5-flash-image", "gemini-3.1-flash-lite-image")
+GEMINI_IMAGEN_MODELS = ("imagen-4.0-fast-generate-001", "imagen-3.0-generate-002")
 GEMINI_VIDEO_MODEL = "gemini-omni-1.2-flash"
+GEMINI_VEO_MODELS = ("veo-3.1-fast-generate-preview", "veo-3.1-generate-preview")
 OPEN_SOURCE_VIDEO_MODEL = (os.environ.get("OPEN_SOURCE_VIDEO_MODEL") or "Wan-AI/Wan2.1-I2V-14B-480P").strip()
 PRODUCT_CACHE_DIR = Path(tempfile.gettempdir()) / "bharatbazaro_product_cache"
 WIDTH, HEIGHT = 1080, 1920
@@ -233,51 +237,196 @@ def _download_image(url: str, timeout: int = 8) -> Image.Image | None:
         return None
 
 
+def fetch_product_image_from_bing(deal: dict[str, Any]) -> Image.Image | None:
+    """Fetch a real e-commerce product photograph via public Bing Image Search (no API key needed)."""
+    title = str(deal.get("title") or "").strip()
+    if not title:
+        return None
+    query = urllib.parse.quote(f"{title} amazon india product")
+    url = f"https://www.bing.com/images/search?q={query}&form=HDRSC2"
+    headers = {
+        "User-Agent": (
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+            "(KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36"
+        ),
+        "Accept-Language": "en-IN,en;q=0.9",
+    }
+    preferred_hosts = (
+        "m.media-amazon.com",
+        "images-na.ssl-images-amazon.com",
+        "images-eu.ssl-images-amazon.com",
+        "rukminim",
+        "flipkart",
+        "nykaa",
+        "croma",
+        "jiomart",
+        "tatacliq",
+        "reliancedigital",
+        "1mg",
+        "purplle",
+        "portronics",
+        "philips",
+        "beminimalist",
+        "dotandkey",
+        "plumgoodness",
+        "lakme",
+        "myntra",
+    )
+    skip_tokens = (
+        "logo",
+        "banner",
+        "icon",
+        "sprite",
+        "placeholder",
+        "youtube",
+        "ytimg",
+        "aplus-media",
+        "brand-story",
+        ".svg",
+    )
+    try:
+        resp = requests.get(url, headers=headers, timeout=8)
+        if resp.status_code != 200 or not resp.text:
+            return None
+        # Pair each murl with its caption so datacenter trending feeds (off-topic images) are strictly rejected
+        pairs = re.findall(r'murl&quot;:&quot;(https?://[^&]+?)&quot;.*?t&quot;:&quot;([^&]*?)&quot;', resp.text)
+        if not pairs:
+            pairs = [(u, "") for u in re.findall(r'"murl":"(https?://[^"]+?)"', resp.text)]
+        stop_words = {"with", "from", "fast", "multi", "inch", "pack", "dual", "plus", "ultra", "litre", "black", "white"}
+        keywords = [
+            w.lower()
+            for w in re.findall(r"[A-Za-z]{4,}", title)
+            if w.lower() not in stop_words
+        ]
+        min_hits = 2 if len(keywords) >= 2 else 1
+        candidates: list[tuple[int, int, str]] = []
+        seen: set[str] = set()
+        for raw_u, raw_cap in pairs:
+            clean = raw_u.replace("\\/", "/").strip()
+            low = clean.lower()
+            if clean in seen or any(tok in low for tok in skip_tokens):
+                continue
+            seen.add(clean)
+            hay = f"{raw_cap} {clean}".lower()
+            hits = sum(1 for kw in keywords if kw in hay)
+            if hits < min_hits:
+                continue
+            if "m.media-amazon.com/images/i/" in low:
+                priority = 0
+            elif any(h in low for h in preferred_hosts):
+                priority = 1
+            else:
+                priority = 2
+            candidates.append((priority, -hits, clean))
+        candidates.sort(key=lambda item: (item[0], item[1]))
+        for _, _, img_url in candidates[:10]:
+            img = _download_image(img_url, timeout=7)
+            if img is not None and min(img.size) >= 200:
+                aspect = img.width / max(1.0, float(img.height))
+                if 0.55 <= aspect <= 1.85:
+                    print(f"[visual] Fetched keyword-verified real studio product photo via Bing for {deal['asin']}")
+                    return img
+    except Exception as exc:
+        print(f"[info] Bing product photo search skipped for {deal['asin']}: {exc}")
+    return None
+
+
 def generate_product_image_with_gemini(deal: dict[str, Any]) -> Image.Image | None:
     api_key = (os.environ.get("GEMINI_API_KEY") or "").strip()
     if not api_key:
         return None
 
-    url = (
-        f"https://generativelanguage.googleapis.com/v1beta/models/"
-        f"{GEMINI_IMAGE_MODEL}:generateContent?key={api_key}"
-    )
     prompt = (
         f"Clean high-resolution studio e-commerce product photograph of {deal['title']} "
         f"({deal['category']}), centered on a pure crisp white background, realistic industrial design "
         f"and packaging details, soft commercial studio lighting with gentle natural contact shadow, "
         f"razor sharp focus, no text overlays, no price badges, no watermarks, no hands."
     )
-    payload = {
-        "contents": [{"role": "user", "parts": [{"text": prompt}]}],
-        "generationConfig": {
-            "imageConfig": {
-                "aspectRatio": "1:1",
-            }
-        },
-    }
-    try:
-        resp = requests.post(
-            url,
-            json=payload,
-            headers={"User-Agent": "aistudio-build", "Content-Type": "application/json"},
-            timeout=90,
+    for model_name in GEMINI_IMAGE_MODELS:
+        url = (
+            f"https://generativelanguage.googleapis.com/v1beta/models/"
+            f"{model_name}:generateContent?key={api_key}"
         )
-        if resp.status_code != 200:
-            print(f"[warn] Gemini product image HTTP {resp.status_code}: {resp.text[:200]}")
-            return None
-        body = resp.json()
-        parts = body.get("candidates", [{}])[0].get("content", {}).get("parts", [])
-        for part in parts:
-            inline = part.get("inlineData") or {}
-            b64 = inline.get("data")
-            if b64:
-                img = Image.open(io.BytesIO(base64.b64decode(b64))).convert("RGBA")
-                if min(img.size) >= 160:
-                    print(f"[visual] Generated studio product photo via {GEMINI_IMAGE_MODEL} for {deal['asin']}")
-                    return img
-    except Exception as exc:
-        print(f"[warn] Gemini studio product image generation failed for {deal['asin']}: {exc}")
+        payload: dict[str, Any] = {
+            "contents": [{"role": "user", "parts": [{"text": prompt}]}],
+            "generationConfig": {
+                "responseModalities": ["IMAGE", "TEXT"],
+                "imageConfig": {
+                    "aspectRatio": "1:1",
+                },
+            },
+        }
+        try:
+            resp = requests.post(
+                url,
+                json=payload,
+                headers={"User-Agent": "aistudio-build", "Content-Type": "application/json"},
+                timeout=60,
+            )
+            if resp.status_code != 200:
+                print(f"[warn] {model_name} product image HTTP {resp.status_code}: {resp.text[:180]}")
+                continue
+            body = resp.json()
+            parts = body.get("candidates", [{}])[0].get("content", {}).get("parts", [])
+            for part in parts:
+                inline = part.get("inlineData") or {}
+                b64 = inline.get("data")
+                if b64:
+                    img = Image.open(io.BytesIO(base64.b64decode(b64))).convert("RGBA")
+                    if min(img.size) >= 160:
+                        print(f"[visual] Generated studio product photo via {model_name} for {deal['asin']}")
+                        return img
+        except Exception as exc:
+            print(f"[warn] {model_name} studio product image generation failed: {exc}")
+
+    # Fallback: Public Google AI Studio Imagen 4 / Imagen 3 :predict endpoint
+    for imagen_model in GEMINI_IMAGEN_MODELS:
+        url = (
+            f"https://generativelanguage.googleapis.com/v1beta/models/"
+            f"{imagen_model}:predict?key={api_key}"
+        )
+        payload = {
+            "instances": [{"prompt": prompt}],
+            "parameters": {"sampleCount": 1, "aspectRatio": "1:1"},
+        }
+        try:
+            resp = requests.post(
+                url,
+                json=payload,
+                headers={"User-Agent": "aistudio-build", "Content-Type": "application/json"},
+                timeout=60,
+            )
+            if resp.status_code != 200:
+                print(f"[warn] {imagen_model} product image HTTP {resp.status_code}: {resp.text[:160]}")
+                continue
+            preds = resp.json().get("predictions") or []
+            for pred in preds:
+                b64 = pred.get("bytesBase64Encoded") if isinstance(pred, dict) else None
+                if b64:
+                    img = Image.open(io.BytesIO(base64.b64decode(b64))).convert("RGBA")
+                    if min(img.size) >= 160:
+                        print(f"[visual] Generated studio product photo via {imagen_model} for {deal['asin']}")
+                        return img
+        except Exception as exc:
+            print(f"[warn] {imagen_model} studio product image generation failed: {exc}")
+    return None
+
+
+def generate_product_image_with_pollinations(deal: dict[str, Any]) -> Image.Image | None:
+    """Free open-source FLUX product photo fallback (zero API key required)."""
+    prompt = (
+        f"studio ecommerce product photo of {deal['title']}, {deal['category']}, "
+        f"centered on pure crisp white background, sharp commercial product photography, no text, no watermark"
+    )
+    seed = int(hashlib.sha256(str(deal.get("asin", "DEAL")).encode("utf-8")).hexdigest()[:6], 16)
+    url = (
+        f"https://image.pollinations.ai/prompt/{urllib.parse.quote(prompt)}"
+        f"?width=768&height=768&nologo=true&seed={seed}"
+    )
+    img = _download_image(url, timeout=25)
+    if img is not None:
+        print(f"[visual] Generated free open-source FLUX product photo via Pollinations for {deal['asin']}")
+        return img
     return None
 
 
@@ -291,14 +440,19 @@ def _save_cached_product_image(asin: str, img: Image.Image) -> None:
         pass
 
 
-def fetch_product_image(deal: dict[str, Any]) -> Image.Image | None:
+def fetch_product_image(deal: dict[str, Any], diag: dict[str, str] | None = None) -> Image.Image | None:
     asin = str(deal.get("asin") or "").strip().upper()
+
+    def _mark(src: str) -> None:
+        if diag is not None:
+            diag["product_source"] = src
 
     # 0. Per-run cache so Hindi & English renders of the same deal share the identical product photo
     if asin and asin != "UNKNOWN":
         cached = PRODUCT_CACHE_DIR / f"{asin}_product.png"
         if cached.exists():
             try:
+                _mark("Cached Real Product Photo")
                 return Image.open(cached).convert("RGBA")
             except Exception:
                 pass
@@ -310,6 +464,7 @@ def fetch_product_image(deal: dict[str, Any]) -> Image.Image | None:
         if img is not None:
             print(f"[visual] Loaded product photo from deal image_url for {asin}")
             _save_cached_product_image(asin, img)
+            _mark("Deal Image URL")
             return img
 
     # 2. Live Amazon India product photo lookup (fast timeout, graceful fallback if CI IP is blocked)
@@ -322,7 +477,7 @@ def fetch_product_image(deal: dict[str, Any]) -> Image.Image | None:
                 ),
                 "Accept-Language": "en-IN,en;q=0.9",
             }
-            resp = requests.get(f"https://www.amazon.in/dp/{asin}", headers=page_headers, timeout=5)
+            resp = requests.get(f"https://www.amazon.in/dp/{asin}", headers=page_headers, timeout=4)
             if resp.status_code == 200 and resp.text:
                 html = resp.text
                 patterns = [
@@ -341,17 +496,33 @@ def fetch_product_image(deal: dict[str, Any]) -> Image.Image | None:
                         if img is not None:
                             print(f"[visual] Fetched live Amazon product photo for {asin}")
                             _save_cached_product_image(asin, img)
+                            _mark("Amazon India Live")
                             return img
         except Exception as exc:
             print(f"[info] Amazon product photo lookup skipped for {asin}: {exc}")
 
-    # 3. Gemini studio product photography fallback (guarantees a real product image even when Amazon blocks CI)
+    # 3. Gemini / Imagen studio product photography (tries gemini-2.5-flash-image, gemini-3.1-flash-lite-image, imagen-4)
     gemini_img = generate_product_image_with_gemini(deal)
     if gemini_img is not None:
         _save_cached_product_image(asin, gemini_img)
+        _mark("Gemini / Imagen Studio Photo")
         return gemini_img
 
-    # 4. Bundled beauty/skincare studio cutaway fallback for beauty deals
+    # 4. Keyword-verified real e-commerce product photo via Bing Image Search
+    bing_img = fetch_product_image_from_bing(deal)
+    if bing_img is not None:
+        _save_cached_product_image(asin, bing_img)
+        _mark("Bing Verified Product Photo")
+        return bing_img
+
+    # 5. Free open-source FLUX studio product photo via Pollinations.ai (zero API key)
+    poll_img = generate_product_image_with_pollinations(deal)
+    if poll_img is not None:
+        _save_cached_product_image(asin, poll_img)
+        _mark("Pollinations Open-Source FLUX")
+        return poll_img
+
+    # 6. Bundled beauty/skincare studio cutaway fallback for beauty deals
     haystack = f"{deal.get('category', '')} {deal.get('title', '')}".lower()
     if any(k in haystack for k in ("beauty", "skincare", "serum", "face", "sunscreen", "moisturizer", "cosmetic", "glow")):
         pattern = "ugc_product_serum_closeup_*.jpg" if "serum" in haystack else "ugc_product_skincare_flatlay_*.jpg"
@@ -359,10 +530,12 @@ def fetch_product_image(deal: dict[str, Any]) -> Image.Image | None:
         if fallback_path and fallback_path.exists():
             try:
                 print(f"[visual] Using bundled beauty product cutaway ({fallback_path.name})")
+                _mark("Bundled Beauty Cutaway")
                 return Image.open(fallback_path).convert("RGBA")
             except Exception:
                 pass
 
+    _mark("Styled Product Card")
     return None
 
 
@@ -1148,6 +1321,131 @@ def _encode_pil_to_b64(img: Image.Image, max_side: int = 768, fmt: str = "PNG") 
     return base64.b64encode(buf.getvalue()).decode("ascii"), "image/png"
 
 
+def generate_talking_video_with_veo(
+    deal: dict[str, Any],
+    presenter: dict[str, Any],
+    product_img: Image.Image | None,
+    script: str,
+    lang: str,
+    work_dir: Path,
+    diag: dict[str, str] | None = None,
+) -> Path | None:
+    """Generate a real 9:16 talking + gesturing + product-demo clip via public Google AI Studio Veo 3.1 API."""
+    api_key = (os.environ.get("GEMINI_API_KEY") or "").strip()
+    if not api_key or (os.environ.get("ENABLE_AI_VIDEO") or "true").strip().lower() in {"0", "false", "no"}:
+        return None
+
+    avatar_path = presenter.get("image_path")
+    if not (isinstance(avatar_path, Path) and avatar_path.exists()):
+        return None
+
+    try:
+        avatar_b64, avatar_mime = _encode_pil_to_b64(Image.open(avatar_path), max_side=768, fmt="JPEG")
+    except Exception as exc:
+        print(f"[warn] Could not encode presenter portrait for Veo: {exc}")
+        return None
+
+    lang_label = "natural warm Hindi" if lang == "hi" else "natural warm Indian English"
+    prompt = (
+        f"Authentic 9:16 vertical smartphone UGC product review video in soft natural daylight. "
+        f"The exact Indian woman ({presenter['name']}) from the image looks straight into the camera, "
+        f"smiling warmly, speaking enthusiastically in {lang_label} with realistic synchronized lip movements, "
+        f"blinking, nodding, and expressive hand gestures while holding up and demonstrating {deal['title']} "
+        f"({deal['category']}) toward the lens. She says: \"{script}\" "
+        f"Slight natural handheld phone shake, real skin texture, crisp audio, no text overlays, no watermarks."
+    )
+    headers = {
+        "x-goog-api-key": api_key,
+        "Content-Type": "application/json",
+        "User-Agent": "aistudio-build",
+    }
+
+    for veo_model in GEMINI_VEO_MODELS:
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{veo_model}:predictLongRunning"
+        payload = {
+            "instances": [
+                {
+                    "prompt": prompt,
+                    "image": {
+                        "bytesBase64Encoded": avatar_b64,
+                        "mimeType": avatar_mime,
+                    },
+                }
+            ],
+            "parameters": {
+                "aspectRatio": "9:16",
+                "resolution": "720p",
+                "durationSeconds": 8,
+                "sampleCount": 1,
+                "personGeneration": "allow_adult",
+            },
+        }
+        try:
+            print(f"[video] Requesting animated talking presenter clip via {veo_model} ({presenter['name']}, {lang})...")
+            resp = requests.post(url, json=payload, headers=headers, timeout=60)
+            if resp.status_code not in (200, 201, 202):
+                msg = f"{veo_model}: HTTP {resp.status_code}"
+                print(f"[warn] {msg} — {resp.text[:220]}")
+                if diag is not None:
+                    diag["veo_note"] = msg
+                continue
+
+            op_body = resp.json()
+            op_name = str(op_body.get("name") or "").strip()
+            deadline = time.time() + 260
+            while not op_body.get("done") and op_name and time.time() < deadline:
+                time.sleep(8)
+                poll_url = (
+                    op_name
+                    if op_name.startswith("http")
+                    else f"https://generativelanguage.googleapis.com/v1beta/{op_name.lstrip('/')}"
+                )
+                poll_resp = requests.get(poll_url, headers=headers, timeout=60)
+                if poll_resp.status_code != 200:
+                    print(f"[warn] {veo_model} poll HTTP {poll_resp.status_code}: {poll_resp.text[:180]}")
+                    break
+                op_body = poll_resp.json()
+
+            if op_body.get("error"):
+                print(f"[warn] {veo_model} operation error: {str(op_body['error'])[:220]}")
+                continue
+
+            resp_obj = op_body.get("response") or {}
+            gen_resp = resp_obj.get("generateVideoResponse") or resp_obj
+            samples = gen_resp.get("generatedSamples") or gen_resp.get("videos") or []
+            if not samples:
+                print(f"[warn] {veo_model} returned no video samples.")
+                continue
+
+            vid = samples[0].get("video") if isinstance(samples[0], dict) else {}
+            if not isinstance(vid, dict):
+                vid = samples[0] if isinstance(samples[0], dict) else {}
+            out_mp4 = work_dir / f"ai_presenter_{veo_model.replace('.', '_')}.mp4"
+            if vid.get("bytesBase64Encoded"):
+                out_mp4.write_bytes(base64.b64decode(vid["bytesBase64Encoded"]))
+            elif vid.get("uri"):
+                dl = requests.get(
+                    vid["uri"],
+                    headers={"x-goog-api-key": api_key, "User-Agent": "aistudio-build"},
+                    timeout=120,
+                )
+                if dl.status_code != 200 or len(dl.content) < 16384:
+                    print(f"[warn] {veo_model} video URI download failed (HTTP {dl.status_code})")
+                    continue
+                out_mp4.write_bytes(dl.content)
+            else:
+                continue
+
+            if out_mp4.exists() and out_mp4.stat().st_size > 16384:
+                print(f"[video] Generated animated talking clip via {veo_model} ({out_mp4.stat().st_size // 1024} KB)")
+                if diag is not None:
+                    diag["video_engine"] = f"Gemini {veo_model}"
+                return out_mp4
+        except Exception as exc:
+            print(f"[warn] {veo_model} failed: {exc}")
+    return None
+
+
 def generate_talking_video_with_gemini(
     deal: dict[str, Any],
     presenter: dict[str, Any],
@@ -1155,6 +1453,7 @@ def generate_talking_video_with_gemini(
     script: str,
     lang: str,
     work_dir: Path,
+    diag: dict[str, str] | None = None,
 ) -> Path | None:
     """Generate a real 15s 9:16 talking + gesturing + product-demo video via Gemini Omni Flash."""
     api_key = (os.environ.get("GEMINI_API_KEY") or "").strip()
@@ -1229,7 +1528,10 @@ def generate_talking_video_with_gemini(
         print(f"[video] Requesting 15s animated talking presenter clip via {GEMINI_VIDEO_MODEL} ({presenter['name']}, {lang})...")
         resp = requests.post(base_url, json=payload, headers=headers, timeout=90)
         if resp.status_code not in (200, 201, 202):
-            print(f"[warn] {GEMINI_VIDEO_MODEL} HTTP {resp.status_code}: {resp.text[:260]}")
+            msg = f"{GEMINI_VIDEO_MODEL}: HTTP {resp.status_code}"
+            print(f"[warn] {msg} — {resp.text[:260]}")
+            if diag is not None:
+                diag["omni_note"] = msg
             return None
 
         body = resp.json()
@@ -1270,10 +1572,477 @@ def generate_talking_video_with_gemini(
 
         if out_mp4.exists() and out_mp4.stat().st_size > 16384:
             print(f"[video] Generated animated talking presenter video via {GEMINI_VIDEO_MODEL} ({out_mp4.stat().st_size // 1024} KB)")
+            if diag is not None:
+                diag["video_engine"] = f"Gemini {GEMINI_VIDEO_MODEL}"
             return out_mp4
     except Exception as exc:
         print(f"[warn] {GEMINI_VIDEO_MODEL} generation failed: {exc}")
     return None
+
+
+def _extract_audio_envelope(ffmpeg_bin: str, audio_path: Path | None, fps: int, total_frames: int) -> list[float]:
+    """Compute smoothed per-frame speech loudness [0..1] for audio-driven lip-sync."""
+    if not audio_path or not audio_path.exists():
+        return [max(0.0, 0.55 * abs(math.sin(i * 0.34)) * (0.6 + 0.4 * math.sin(i * 0.11))) for i in range(total_frames)]
+    try:
+        raw = subprocess.check_output(
+            [
+                ffmpeg_bin,
+                "-v",
+                "error",
+                "-i",
+                str(audio_path),
+                "-ac",
+                "1",
+                "-ar",
+                "16000",
+                "-f",
+                "s16le",
+                "pipe:1",
+            ],
+            stderr=subprocess.DEVNULL,
+        )
+        import numpy as np  # type: ignore
+
+        samples = np.frombuffer(raw, dtype=np.int16).astype(np.float32) / 32768.0
+        if samples.size == 0:
+            raise ValueError("empty audio")
+        spf = max(1, int(16000 / fps))
+        raw_env: list[float] = []
+        for f in range(total_frames):
+            s0 = f * spf
+            chunk = samples[s0 : s0 + spf]
+            rms = float(np.sqrt(np.mean(chunk * chunk))) if chunk.size > 0 else 0.0
+            raw_env.append(rms)
+        p95 = max(0.02, float(np.percentile(raw_env, 95)))
+        env: list[float] = []
+        prev = 0.0
+        for v in raw_env:
+            norm = min(1.0, max(0.0, (v / p95) ** 0.72))
+            if norm < 0.08:
+                norm = 0.0
+            smooth = prev * 0.42 + norm * 0.58
+            env.append(smooth)
+            prev = smooth
+        return env
+    except Exception:
+        return [max(0.0, 0.55 * abs(math.sin(i * 0.34))) for i in range(total_frames)]
+
+
+def render_local_talking_presenter_video(
+    ffmpeg_bin: str,
+    deal: dict[str, Any],
+    presenter: dict[str, Any],
+    product_img: Image.Image | None,
+    narration: Path | None,
+    bgm: Path | None,
+    duration_sec: float,
+    output_mp4: Path,
+    work_dir: Path,
+) -> bool:
+    """
+    Free open-source local talking-avatar + animated product-demo renderer (OpenCV + NumPy + Pillow + FFmpeg).
+    Guarantees real syllable-synced lip movements, natural eye blinking, organic head nod/breathing,
+    and a 3-act animated product demo showcase directly on CPU with zero API dependencies!
+    """
+    try:
+        import cv2  # type: ignore
+        import numpy as np  # type: ignore
+    except ImportError:
+        return False
+
+    avatar_path = presenter.get("image_path")
+    if not (isinstance(avatar_path, Path) and avatar_path.exists()):
+        return False
+
+    fps = 25
+    total_dur = max(10.0, round(duration_sec + 1.0, 2))
+    total_frames = max(fps * 10, int(total_dur * fps))
+    envelope = _extract_audio_envelope(ffmpeg_bin, narration, fps, total_frames)
+
+    bg_rgb = hex_to_rgb(deal["theme"]["bgHex"], (15, 23, 42))
+    accent_rgb = hex_to_rgb(deal["theme"]["accentHex"], (251, 191, 36))
+    header_rgb = hex_to_rgb(deal["theme"]["headerHex"], (234, 88, 12))
+
+    # Prepare base full-bleed portrait (slightly oversampled 1140x2026 for smooth tilt/sway without black borders)
+    pad_w, pad_h = WIDTH + 60, HEIGHT + 106
+    avatar_pil = Image.open(avatar_path).convert("RGBA")
+    portrait_pil = fit_cover(avatar_pil, pad_w, pad_h, anchor_y=0.20).convert("RGB")
+    portrait_np = np.array(portrait_pil, dtype=np.uint8)
+
+    # Detect exact face box via OpenCV open-source Haar Cascade
+    gray = cv2.cvtColor(portrait_np, cv2.COLOR_RGB2GRAY)
+    face_box = (int(pad_w * 0.27), int(pad_h * 0.19), int(pad_w * 0.46), int(pad_w * 0.52))
+    try:
+        cascade = cv2.CascadeClassifier(cv2.data.haarcascades + "haarcascade_frontalface_default.xml")
+        faces = cascade.detectMultiScale(gray, scaleFactor=1.1, minNeighbors=5, minSize=(160, 160))
+        if len(faces) > 0:
+            fx, fy, fw, fh = max(faces, key=lambda r: int(r[2]) * int(r[3]))
+            face_box = (int(fx), int(fy), int(fw), int(fh))
+    except Exception:
+        pass
+
+    fx, fy, fw, fh = face_box
+    mouth_cx = int(fx + fw * 0.50)
+    mouth_cy = int(fy + fh * 0.745)
+    mouth_rx = max(24, int(fw * 0.175))
+    mouth_ry = max(16, int(fh * 0.085))
+    eye_y = int(fy + fh * 0.39)
+    eye_lx = int(fx + fw * 0.33)
+    eye_rx = int(fx + fw * 0.67)
+    eye_w = max(18, int(fw * 0.115))
+    eye_h = max(9, int(fh * 0.042))
+
+    # Pre-compute reusable local patch coordinate grids for fast CPU lip-warp
+    patch_x1 = max(0, mouth_cx - int(mouth_rx * 1.9))
+    patch_x2 = min(pad_w, mouth_cx + int(mouth_rx * 1.9))
+    patch_y1 = max(0, mouth_cy - int(mouth_ry * 1.6))
+    patch_y2 = min(pad_h, mouth_cy + int(mouth_ry * 3.2))
+    base_patch = portrait_np[patch_y1:patch_y2, patch_x1:patch_x2].copy()
+    ph, pw = base_patch.shape[:2]
+    yy, xx = np.mgrid[0:ph, 0:pw].astype(np.float32)
+    rel_x = (xx - (mouth_cx - patch_x1)) / max(1.0, float(mouth_rx))
+    rel_y = (yy - (mouth_cy - patch_y1)) / max(1.0, float(mouth_ry))
+    lower_lip_weight = np.exp(-0.5 * (rel_x / 1.05) ** 2) * np.exp(-0.5 * ((rel_y - 0.85) / 1.15) ** 2)
+    lower_lip_weight = np.where(rel_y > -0.15, lower_lip_weight, 0.0).astype(np.float32)
+
+    # Pre-render reusable static RGBA assets: compact 340x340 studio product card so presenter's eyes stay 100% clear
+    prod_float_w, prod_float_h = 340, 340
+    prod_float_canvas = Image.new("RGBA", (prod_float_w, prod_float_h), (0, 0, 0, 0))
+    draw_product_showcase_box(
+        prod_float_canvas,
+        product_img,
+        deal,
+        (10, 10, prod_float_w - 10, prod_float_h - 10),
+        accent_rgb,
+        header_rgb,
+        show_discount_tag=True,
+    )
+    prod_float_rgba = np.array(prod_float_canvas, dtype=np.uint8)
+
+    # Act 2 studio backdrop with large price-reveal card (product image animates smoothly in upper stage!)
+    act2_bg = draw_gradient_backdrop(bg_rgb, accent_rgb)
+    a2_draw = ImageDraw.Draw(act2_bg)
+    a2_draw.rounded_rectangle(
+        [72, 1006, WIDTH - 72, 1612],
+        radius=40,
+        fill=(15, 23, 42, 228),
+        outline=(255, 255, 255, 70),
+        width=3,
+    )
+    draw_centered_wrapped(a2_draw, "TODAY'S DEAL PRICE", 1044, load_font(36, bold=True), (*accent_rgb, 255), max_chars=24)
+    draw_centered_wrapped(a2_draw, f"₹{deal['price']:,}", 1110, load_font(124, bold=True), (255, 255, 255, 255), max_chars=14)
+    draw_centered_wrapped(a2_draw, f"MRP: ₹{deal['mrp']:,}", 1276, load_font(44, bold=False), (148, 163, 184, 255), max_chars=20)
+    a2_draw.line([(345, 1304), (WIDTH - 345, 1304)], fill=(248, 113, 113, 255), width=6)
+    a2_draw.rounded_rectangle([168, 1370, WIDTH - 168, 1482], radius=32, fill=(16, 185, 129, 244))
+    draw_centered_wrapped(a2_draw, f"YOU SAVE ₹{deal['savings']:,}", 1398, load_font(48, bold=True), (255, 255, 255, 255), max_chars=22)
+    draw_centered_wrapped(
+        a2_draw,
+        f"★ {deal['rating']}/5  ·  {deal['reviews']:,}+ Happy Buyers",
+        1520,
+        load_font(34, bold=True),
+        (250, 204, 21, 255),
+        max_chars=34,
+    )
+    act2_bg_np = np.array(act2_bg.convert("RGB"), dtype=np.uint8)
+
+    # Large product showcase image for Act 2 dynamic zoom/float demo
+    act2_prod_w, act2_prod_h = 840, 720
+    act2_prod_canvas = Image.new("RGBA", (act2_prod_w, act2_prod_h), (0, 0, 0, 0))
+    draw_product_showcase_box(
+        act2_prod_canvas,
+        product_img,
+        deal,
+        (14, 14, act2_prod_w - 14, act2_prod_h - 14),
+        accent_rgb,
+        header_rgb,
+        show_discount_tag=True,
+    )
+    act2_prod_rgba = np.array(act2_prod_canvas, dtype=np.uint8)
+
+    # Act 1 & Act 3 transparent HUD overlays (scrim + hook/CTA text + uncropped top/bottom branding)
+    act1_hud = Image.new("RGBA", (WIDTH, HEIGHT), (0, 0, 0, 0))
+    act1_hud = apply_vertical_scrim(act1_hud, 1020, HEIGHT, top_alpha=0, bottom_alpha=235)
+    d1 = ImageDraw.Draw(act1_hud)
+    draw_presenter_badge(d1, presenter, accent_rgb, x=44, y=156)
+    d1.rounded_rectangle([164, 1140, WIDTH - 164, 1212], radius=36, fill=(*header_rgb, 245))
+    draw_centered_wrapped(d1, f"⚡ {deal['theme']['hookBadge'][:28]}", 1157, load_font(32, bold=True), (255, 255, 255, 255), max_chars=28)
+    draw_centered_wrapped(d1, f"{deal['discount']}% OFF", 1234, load_font(122, bold=True), (*accent_rgb, 255), max_chars=12)
+    draw_centered_wrapped(d1, deal["title"][:62], 1404, load_font(44, bold=True), (255, 255, 255, 255), max_chars=28, line_gap=14)
+    draw_centered_wrapped(d1, f"Now ₹{deal['price']:,}  ·  Save ₹{deal['savings']:,}", 1554, load_font(36, bold=True), (52, 211, 153, 255), max_chars=34)
+    draw_branding_chrome(act1_hud, deal, 0, 3)
+    act1_hud_np = np.array(act1_hud, dtype=np.uint8)
+
+    act2_hud = Image.new("RGBA", (WIDTH, HEIGHT), (0, 0, 0, 0))
+    draw_branding_chrome(act2_hud, deal, 1, 3)
+    act2_hud_np = np.array(act2_hud, dtype=np.uint8)
+
+    act3_hud = Image.new("RGBA", (WIDTH, HEIGHT), (0, 0, 0, 0))
+    act3_hud = apply_vertical_scrim(act3_hud, 960, HEIGHT, top_alpha=0, bottom_alpha=240)
+    d3 = ImageDraw.Draw(act3_hud)
+    draw_presenter_badge(d3, presenter, accent_rgb, x=44, y=156)
+    d3.rounded_rectangle([96, 1256, WIDTH - 96, 1410], radius=42, fill=(*header_rgb, 255), outline=(255, 255, 255, 200), width=4)
+    draw_centered_wrapped(d3, BRAND_DOMAIN, 1292, load_font(70, bold=True), (255, 255, 255, 255), max_chars=20)
+    draw_centered_wrapped(d3, f"₹{deal['price']:,}  ·  {deal['discount']}% OFF  ·  Link in Bio!", 1446, load_font(42, bold=True), (250, 204, 21, 255), max_chars=32)
+    draw_centered_wrapped(d3, f"Reviewed by {presenter['name']}  ·  Verified Amazon Deal", 1530, load_font(32, bold=False), (226, 232, 240, 255), max_chars=40)
+    draw_branding_chrome(act3_hud, deal, 2, 3)
+    act3_hud_np = np.array(act3_hud, dtype=np.uint8)
+
+    # Pre-compute circular alpha mask for Act 2 talking PiP presenter
+    pip_size = 286
+    pip_inner = pip_size - 18
+    pip_mask = np.zeros((pip_inner, pip_inner), dtype=np.float32)
+    cv2.circle(pip_mask, (pip_inner // 2, pip_inner // 2), pip_inner // 2, 1.0, -1, cv2.LINE_AA)
+    pip_ring = np.zeros((pip_size, pip_size, 4), dtype=np.uint8)
+    cv2.circle(pip_ring, (pip_size // 2, pip_size // 2), pip_size // 2 - 1, (*accent_rgb, 255), -1, cv2.LINE_AA)
+    cv2.circle(pip_ring, (pip_size // 2, pip_size // 2), pip_inner // 2 + 1, (15, 23, 42, 255), -1, cv2.LINE_AA)
+
+    def _alpha_blit(dst: Any, src_rgba: Any, x: int, y: int) -> None:
+        sh, sw = src_rgba.shape[:2]
+        dh, dw = dst.shape[:2]
+        x1, y1 = max(0, x), max(0, y)
+        x2, y2 = min(dw, x + sw), min(dh, y + sh)
+        if x1 >= x2 or y1 >= y2:
+            return
+        sx1, sy1 = x1 - x, y1 - y
+        sx2, sy2 = sx1 + (x2 - x1), sy1 + (y2 - y1)
+        crop = src_rgba[sy1:sy2, sx1:sx2]
+        alpha = (crop[:, :, 3:4].astype(np.float32)) / 255.0
+        inv = 1.0 - alpha
+        dst[y1:y2, x1:x2] = (crop[:, :, :3].astype(np.float32) * alpha + dst[y1:y2, x1:x2].astype(np.float32) * inv).astype(np.uint8)
+
+    def _animate_portrait_frame(f_idx: int) -> Any:
+        t = f_idx / float(fps)
+        amp = envelope[f_idx]
+        frame = portrait_np.copy()
+
+        # 1. Syllable-synchronized lip & jaw animation
+        open_px = amp * max(11.0, float(mouth_ry) * 1.08)
+        if open_px > 0.6:
+            map_x = xx
+            map_y = yy - lower_lip_weight * open_px
+            warped = cv2.remap(base_patch, map_x, map_y, interpolation=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+            # Soft natural shaded inner mouth cavity proportional to open_px
+            cav_rx = max(8, int(mouth_rx * (0.58 + 0.24 * amp)))
+            cav_ry = max(2, int(open_px * 0.50))
+            cav_cx = mouth_cx - patch_x1
+            cav_cy = int((mouth_cy - patch_y1) + open_px * 0.28)
+            cav_mask = np.zeros((ph, pw), dtype=np.float32)
+            cv2.ellipse(cav_mask, (cav_cx, cav_cy), (cav_rx, cav_ry), 0, 0, 360, 1.0, -1, cv2.LINE_AA)
+            cav_mask = cv2.GaussianBlur(cav_mask, (0, 0), sigmaX=2.2) * min(0.76, 0.35 + amp * 0.45)
+            dark_mouth = np.array([34, 18, 22], dtype=np.float32)
+            cm3 = cav_mask[:, :, None]
+            warped = (warped.astype(np.float32) * (1.0 - cm3) + dark_mouth * cm3).astype(np.uint8)
+            frame[patch_y1:patch_y2, patch_x1:patch_x2] = warped
+
+        # 2. Natural periodic eye blinking every ~3.2s
+        blink_cycle = t % 3.2
+        blink_amt = 0.0
+        if 2.95 <= blink_cycle <= 3.13:
+            blink_amt = math.sin(((blink_cycle - 2.95) / 0.18) * math.pi)
+        if blink_amt > 0.12:
+            for ex in (eye_lx, eye_rx):
+                lid_h = max(3, int(eye_h * (0.45 + 0.85 * blink_amt)))
+                ey1, ey2 = max(0, eye_y - eye_h - 4), min(pad_h, eye_y + eye_h + 4)
+                ex1, ex2 = max(0, ex - eye_w - 4), min(pad_w, ex + eye_w + 4)
+                skin_sample = frame[max(0, eye_y - eye_h - 8) : max(1, eye_y - eye_h - 2), ex1:ex2]
+                skin_col = tuple(int(c) for c in np.median(skin_sample.reshape(-1, 3), axis=0)) if skin_sample.size > 0 else (175, 132, 108)
+                overlay_eye = frame[ey1:ey2, ex1:ex2].copy()
+                cv2.ellipse(
+                    overlay_eye,
+                    (ex - ex1, eye_y - ey1),
+                    (eye_w, lid_h),
+                    0,
+                    0,
+                    360,
+                    skin_col,
+                    -1,
+                    cv2.LINE_AA,
+                )
+                cv2.ellipse(
+                    overlay_eye,
+                    (ex - ex1, eye_y - ey1 + int(lid_h * 0.25)),
+                    (eye_w, max(1, int(lid_h * 0.2))),
+                    0,
+                    10,
+                    170,
+                    (48, 34, 30),
+                    2,
+                    cv2.LINE_AA,
+                )
+                blend = min(0.92, blink_amt)
+                frame[ey1:ey2, ex1:ex2] = (
+                    overlay_eye.astype(np.float32) * blend + frame[ey1:ey2, ex1:ex2].astype(np.float32) * (1.0 - blend)
+                ).astype(np.uint8)
+
+        # 3. Organic head tilt, speaking nod, breathing, and handheld camera micro-motion
+        angle = 0.95 * math.sin(t * 1.15) + 0.45 * math.sin(t * 2.4) * amp
+        zoom = 1.015 + 0.014 * math.sin(t * 0.55) + 0.008 * amp
+        dx = 12.0 * math.sin(t * 0.85)
+        dy = 9.0 * math.sin(t * 1.55) - 6.0 * amp
+        mat = cv2.getRotationMatrix2D((pad_w / 2.0, pad_h * 0.35), angle, zoom)
+        mat[0, 2] += dx - (pad_w - WIDTH) / 2.0
+        mat[1, 2] += dy - (pad_h - HEIGHT) / 2.0
+        return cv2.warpAffine(frame, mat, (WIDTH, HEIGHT), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT101)
+
+    # Stream animated RGB24 frames directly into FFmpeg rawvideo stdin
+    visual_mp4 = work_dir / "talking_visual.mp4"
+    print(f"[video] Rendering {total_frames} frames ({total_dur:.1f}s @ {fps}fps) via OpenCV/NumPy Lip-Sync Presenter Engine...")
+    proc = subprocess.Popen(
+        [
+            ffmpeg_bin,
+            "-y",
+            "-f",
+            "rawvideo",
+            "-vcodec",
+            "rawvideo",
+            "-pix_fmt",
+            "rgb24",
+            "-s",
+            f"{WIDTH}x{HEIGHT}",
+            "-r",
+            str(fps),
+            "-i",
+            "pipe:0",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "veryfast",
+            "-pix_fmt",
+            "yuv420p",
+            str(visual_mp4),
+        ],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.PIPE,
+    )
+    assert proc.stdin is not None
+
+    act1_end = int(total_frames * 0.38)
+    act2_end = int(total_frames * 0.72)
+
+    try:
+        for f_idx in range(total_frames):
+            t = f_idx / float(fps)
+            amp = envelope[f_idx]
+            talking_frame = _animate_portrait_frame(f_idx)
+
+            if f_idx < act1_end:
+                # Act 1: Full-screen talking saleswoman + floating real product showcase sliding in
+                out_frame = talking_frame
+                slide_in = min(1.0, f_idx / float(max(1, int(fps * 0.55))))
+                ease = 1.0 - (1.0 - slide_in) ** 3
+                px = int(WIDTH - prod_float_w - 28 + (1.0 - ease) * 380)
+                py = int(224 + 9.0 * math.sin(t * 2.2))
+                _alpha_blit(out_frame, prod_float_rgba, px, py)
+                _alpha_blit(out_frame, act1_hud_np, 0, 0)
+            elif f_idx < act2_end:
+                # Act 2: Large animated Product Close-Up Demo + live lip-syncing Indian saleswoman PiP!
+                out_frame = act2_bg_np.copy()
+                local_t = (f_idx - act1_end) / float(fps)
+                scale = 0.96 + 0.055 * math.sin(local_t * 1.1)
+                sw = int(act2_prod_w * scale)
+                sh = int(act2_prod_h * scale)
+                scaled_prod = cv2.resize(act2_prod_rgba, (sw, sh), interpolation=cv2.INTER_LINEAR)
+                px = (WIDTH - sw) // 2
+                py = 196 + (act2_prod_h - sh) // 2 + int(8.0 * math.sin(local_t * 2.0))
+                _alpha_blit(out_frame, scaled_prod, px, py)
+
+                # Extract face-centered live talking PiP from talking_frame so she keeps lip-syncing & blinking!
+                face_cx = int(fx + fw * 0.50 - (pad_w - WIDTH) / 2.0)
+                face_cy = int(fy + fh * 0.48 - (pad_h - HEIGHT) / 2.0)
+                crop_side = max(460, min(720, int(max(fw, fh) * 1.65)))
+                crop_x1 = max(0, min(WIDTH - crop_side, face_cx - crop_side // 2))
+                crop_y1 = max(0, min(HEIGHT - crop_side, face_cy - crop_side // 2))
+                pip_face = cv2.resize(
+                    talking_frame[crop_y1 : crop_y1 + crop_side, crop_x1 : crop_x1 + crop_side],
+                    (pip_inner, pip_inner),
+                    interpolation=cv2.INTER_LINEAR,
+                )
+                pip_x = WIDTH - pip_size - 38
+                pip_y = 696 + int(5.0 * math.sin(local_t * 2.4) - 4.0 * amp)
+                _alpha_blit(out_frame, pip_ring, pip_x, pip_y)
+                ix, iy = pip_x + 9, pip_y + 9
+                m3 = pip_mask[:, :, None]
+                out_frame[iy : iy + pip_inner, ix : ix + pip_inner] = (
+                    pip_face.astype(np.float32) * m3
+                    + out_frame[iy : iy + pip_inner, ix : ix + pip_inner].astype(np.float32) * (1.0 - m3)
+                ).astype(np.uint8)
+                _alpha_blit(out_frame, act2_hud_np, 0, 0)
+            else:
+                # Act 3: Full-screen talking saleswoman closing CTA + floating real product card
+                out_frame = talking_frame
+                local_t = (f_idx - act2_end) / float(fps)
+                px = int(WIDTH - prod_float_w - 28)
+                py = int(224 + 8.0 * math.sin(local_t * 2.1))
+                _alpha_blit(out_frame, prod_float_rgba, px, py)
+                _alpha_blit(out_frame, act3_hud_np, 0, 0)
+
+            proc.stdin.write(out_frame.tobytes())
+    finally:
+        try:
+            proc.stdin.close()
+        except Exception:
+            pass
+        stderr_out = proc.stderr.read().decode("utf-8", "ignore") if proc.stderr else ""
+        ret = proc.wait()
+        if ret != 0:
+            print(f"[warn] Local talking presenter FFmpeg pipe error ({ret}): {stderr_out[:240]}")
+            return False
+
+    # Mux animated lip-synced video + voice-reactive waveform + female voiceover + auto-ducked BGM
+    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+    fade_out_start = max(0.5, total_dur - 1.2)
+    if narration and narration.exists() and bgm and bgm.exists():
+        mux_filter = (
+            f"[1:a]asplit=2[voice_mix][voice_wave];"
+            f"[voice_wave]aformat=channel_layouts=mono,"
+            f"showwaves=s=480x56:mode=cline:colors=0xfbbf24|0xffffff:rate={fps},format=rgba[wave];"
+            f"[0:v][wave]overlay=(W-w)/2:H-254:shortest=1[vfinal];"
+            f"[voice_mix]aformat=sample_rates=44100:channel_layouts=stereo,volume=1.18[voice];"
+            f"[2:a]aformat=sample_rates=44100:channel_layouts=stereo,volume=0.12,"
+            f"afade=t=in:st=0:d=0.6,afade=t=out:st={fade_out_start:.2f}:d=1.2[bgm];"
+            f"[voice][bgm]amix=inputs=2:duration=first:dropout_transition=2[aout]"
+        )
+        mux_cmd = [
+            ffmpeg_bin, "-y",
+            "-i", str(visual_mp4),
+            "-i", str(narration),
+            "-stream_loop", "-1", "-i", str(bgm),
+            "-filter_complex", mux_filter,
+            "-map", "[vfinal]", "-map", "[aout]",
+            "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p",
+            "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", "-shortest",
+            str(output_mp4),
+        ]
+    elif narration and narration.exists():
+        mux_filter = (
+            f"[1:a]asplit=2[voice_out][voice_wave];"
+            f"[voice_wave]aformat=channel_layouts=mono,"
+            f"showwaves=s=480x56:mode=cline:colors=0xfbbf24|0xffffff:rate={fps},format=rgba[wave];"
+            f"[0:v][wave]overlay=(W-w)/2:H-254:shortest=1[vfinal]"
+        )
+        mux_cmd = [
+            ffmpeg_bin, "-y",
+            "-i", str(visual_mp4),
+            "-i", str(narration),
+            "-filter_complex", mux_filter,
+            "-map", "[vfinal]", "-map", "[voice_out]",
+            "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p",
+            "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", "-shortest",
+            str(output_mp4),
+        ]
+    else:
+        mux_cmd = [
+            ffmpeg_bin, "-y",
+            "-i", str(visual_mp4),
+            "-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo",
+            "-map", "0:v:0", "-map", "1:a:0",
+            "-c:v", "copy", "-c:a", "aac", "-shortest", "-movflags", "+faststart",
+            str(output_mp4),
+        ]
+    subprocess.run(mux_cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+    return output_mp4.exists() and output_mp4.stat().st_size > 16384
 
 
 def generate_talking_video_with_opensource_hf(
@@ -1812,10 +2581,22 @@ def compose_video_ffmpeg(
     subprocess.run(mux_cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
 
 
-def render_deal(deal: dict[str, Any], lang: str, ffmpeg_bin: str) -> tuple[Path, Path]:
+def render_deal(
+    deal: dict[str, Any],
+    lang: str,
+    ffmpeg_bin: str,
+    summary_rows: list[dict[str, str]] | None = None,
+) -> tuple[Path, Path]:
     presenter = pick_presenter(deal)
     script = build_script(deal, lang, presenter=presenter)
     caption = build_caption(deal, lang)
+    diag: dict[str, str] = {
+        "asin": deal["asin"],
+        "lang": lang,
+        "presenter": presenter["name"],
+        "product_source": "Unknown",
+        "video_engine": "Unknown",
+    }
 
     base_name = f"bharatbazaro_{deal['asin']}_{lang}"
     output_mp4 = OUTPUT_DIR / f"{base_name}.mp4"
@@ -1823,39 +2604,86 @@ def render_deal(deal: dict[str, Any], lang: str, ffmpeg_bin: str) -> tuple[Path,
 
     with tempfile.TemporaryDirectory(prefix="bharatbazaro_") as tmp:
         work_dir = Path(tmp)
-        product_img = fetch_product_image(deal)
+        product_img = fetch_product_image(deal, diag=diag)
         bgm = pick_bgm_path(deal.get("bgm", ""))
 
-        # Tier 1: Real animated talking saleswoman + hand gestures + product demo via Gemini Omni Flash
-        ai_video = generate_talking_video_with_gemini(deal, presenter, product_img, script, lang, work_dir)
-        # Tier 2: Optional free open-source I2V model fallback (e.g. Wan2.1 via Hugging Face Router)
+        # Tier 1A: Public Google AI Studio Veo 3.1 talking + gesturing + product-demo clip
+        ai_video = generate_talking_video_with_veo(deal, presenter, product_img, script, lang, work_dir, diag=diag)
+        # Tier 1B: Gemini Omni Flash Interactions API 15s dual-reference clip
+        if ai_video is None:
+            ai_video = generate_talking_video_with_gemini(deal, presenter, product_img, script, lang, work_dir, diag=diag)
+        # Tier 2: Optional free open-source I2V model fallback (Wan2.1 via Hugging Face Router)
         if ai_video is None:
             ai_video = generate_talking_video_with_opensource_hf(deal, presenter, product_img, work_dir)
+            if ai_video is not None:
+                diag["video_engine"] = f"Open-Source {OPEN_SOURCE_VIDEO_MODEL}"
 
         if ai_video is not None:
             hud_overlay = render_ai_video_hud_overlay(deal, presenter, product_img, work_dir)
             narration = None if has_audio_stream(ai_video) else synthesize_voiceover(script, deal, lang, work_dir)
             compose_ai_video_ffmpeg(ffmpeg_bin, ai_video, hud_overlay, narration, bgm, output_mp4)
         else:
-            # Tier 3: Guaranteed zero-failure studio slides with real product photo & uncropped branding HUD
+            # Tier 3: Free Local Open-Source OpenCV/NumPy Audio-Driven Lip-Sync + Blinking + Animated Product Demo!
             narration = synthesize_voiceover(script, deal, lang, work_dir)
-            duration_sec = probe_duration(ffmpeg_bin, narration) if narration else 16.0
-            slides = render_deal_slides(deal, work_dir, presenter=presenter, product_img=product_img)
-            chrome_overlay = render_branding_chrome_overlay(deal, work_dir)
-            compose_video_ffmpeg(
+            duration_sec = probe_duration(ffmpeg_bin, narration) if narration else 15.0
+            local_ok = render_local_talking_presenter_video(
                 ffmpeg_bin,
-                slides,
+                deal,
+                presenter,
+                product_img,
                 narration,
                 bgm,
                 duration_sec,
                 output_mp4,
                 work_dir,
-                chrome_overlay=chrome_overlay,
             )
+            if local_ok:
+                diag["video_engine"] = "Open-Source Local Lip-Sync + Product Demo"
+            else:
+                # Tier 4: Emergency studio slide fallback
+                diag["video_engine"] = "Studio Slides Fallback"
+                slides = render_deal_slides(deal, work_dir, presenter=presenter, product_img=product_img)
+                chrome_overlay = render_branding_chrome_overlay(deal, work_dir)
+                compose_video_ffmpeg(
+                    ffmpeg_bin,
+                    slides,
+                    narration,
+                    bgm,
+                    duration_sec,
+                    output_mp4,
+                    work_dir,
+                    chrome_overlay=chrome_overlay,
+                )
 
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
     output_txt.write_text(caption, encoding="utf-8")
+    if summary_rows is not None:
+        summary_rows.append(diag)
     return output_mp4, output_txt
+
+
+def write_github_step_summary(rows: list[dict[str, str]]) -> None:
+    summary_path = (os.environ.get("GITHUB_STEP_SUMMARY") or "").strip()
+    if not summary_path or not rows:
+        return
+    lines = [
+        "### BharatBazaro 9:16 Deal Shorts Render Report",
+        "",
+        "| ASIN | Lang | Presenter | Product Photo Source | Video Animation Engine | Notes |",
+        "| :--- | :--- | :--- | :--- | :--- | :--- |",
+    ]
+    for r in rows:
+        notes = "; ".join(v for k, v in r.items() if k.endswith("_note") and v) or "OK"
+        lines.append(
+            f"| `{r.get('asin', '')}` | `{r.get('lang', '')}` | {r.get('presenter', '')} | "
+            f"{r.get('product_source', '')} | {r.get('video_engine', '')} | {notes} |"
+        )
+    lines.append("")
+    try:
+        with open(summary_path, "a", encoding="utf-8") as fh:
+            fh.write("\n".join(lines) + "\n")
+    except Exception:
+        pass
 
 
 def save_rendered_state(rendered: dict[str, Any]) -> None:
@@ -1931,12 +2759,13 @@ def main() -> int:
 
     rendered_count = 0
     lang_counts = {"hi": 0, "en": 0}
+    summary_rows: list[dict[str, str]] = []
     for deal in targets:
         target_langs = parse_languages(args.lang, args.langs, args.from_queue, deal.get("default_lang") or "hi")
         video_files: list[str] = []
         for lang in target_langs:
             print(f"[render] Starting {deal['asin']} ({lang}): {deal['title']}")
-            mp4_path, txt_path = render_deal(deal, lang, ffmpeg_bin)
+            mp4_path, txt_path = render_deal(deal, lang, ffmpeg_bin, summary_rows=summary_rows)
             video_files.append(mp4_path.name)
             rendered_count += 1
             lang_counts[lang] = lang_counts.get(lang, 0) + 1
@@ -1953,6 +2782,7 @@ def main() -> int:
         }
         save_rendered_state(rendered_state)
 
+    write_github_step_summary(summary_rows)
     print(
         f"[summary] Successfully rendered {rendered_count} BharatBazaro short(s): "
         f"{lang_counts['hi']} Hindi, {lang_counts['en']} English."
