@@ -1,9 +1,17 @@
 {
   "B09W2GFM7Y": {
-    "rendered_at_epoch": 1795501129,
-    "rendered_at_iso": "2026-11-24T06:18:49Z",
-    "title": "Pigeon 1.8L Stainless Steel Electric Kettle",
-    "video_file": "bharatbazaro_B09W2GFM7Y_hi.mp4"
+    "rendered_at_epoch": 1796526604,
+    "rendered_at_iso": "2026-12-06T03:10:04Z",
+    "title": "Pigeon 1.8 Litre Stainless Steel Electric Kettle",
+    "languages": [
+      "hi",
+      "en"
+    ],
+    "video_file": "bharatbazaro_B09W2GFM7Y_en.mp4",
+    "video_files": [
+      "bharatbazaro_B09W2GFM7Y_hi.mp4",
+      "bharatbazaro_B09W2GFM7Y_en.mp4"
+    ]
   },
   "B0BC8P3X64": {
     "rendered_at_epoch": 1796212728,
@@ -190,5 +198,33 @@
     "rendered_at_iso": "2026-12-01T04:08:34Z",
     "title": "Prestige Iris 750 Watt Mixer Grinder with 3 Stainless Steel Jars and Juicer Jar",
     "video_file": "bharatbazaro_B0BF54979C_hi.mp4"
+  },
+  "B08F9G3Y8D": {
+    "rendered_at_epoch": 1796526646,
+    "rendered_at_iso": "2026-12-06T03:10:46Z",
+    "title": "Philips All-in-One Multi Grooming Kit 9-in-1",
+    "languages": [
+      "hi",
+      "en"
+    ],
+    "video_file": "bharatbazaro_B08F9G3Y8D_en.mp4",
+    "video_files": [
+      "bharatbazaro_B08F9G3Y8D_hi.mp4",
+      "bharatbazaro_B08F9G3Y8D_en.mp4"
+    ]
+  },
+  "B09VDN3T3D": {
+    "rendered_at_epoch": 1796526689,
+    "rendered_at_iso": "2026-12-06T03:11:29Z",
+    "title": "Portronics Power Bank 10000mAh 22.5W Fast Charging",
+    "languages": [
+      "hi",
+      "en"
+    ],
+    "video_file": "bharatbazaro_B09VDN3T3D_en.mp4",
+    "video_files": [
+      "bharatbazaro_B09VDN3T3D_hi.mp4",
+      "bharatbazaro_B09VDN3T3D_en.mp4"
+    ]
   }
 }
