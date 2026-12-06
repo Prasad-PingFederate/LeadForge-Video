@@ -16,6 +16,8 @@ from __future__ import annotations
 import argparse
 import asyncio
 import base64
+import hashlib
+import io
 import json
 import os
 import random
@@ -31,17 +33,49 @@ from pathlib import Path
 from typing import Any
 
 import requests
-from PIL import Image, ImageDraw, ImageFilter, ImageFont
+from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageOps
 
 ROOT_DIR = Path(__file__).resolve().parent
 DATA_DIR = ROOT_DIR / "data"
 OUTPUT_DIR = ROOT_DIR / "output"
 SONGS_DIR = ROOT_DIR / "resource" / "songs"
 FONTS_DIR = ROOT_DIR / "resource" / "fonts"
+IMAGES_DIR = ROOT_DIR / "src" / "assets" / "images"
 
 CURATED_DEALS_FILE = DATA_DIR / "curated_deals.json"
 DEAL_QUEUE_FILE = DATA_DIR / "deal_queue.json"
 RENDERED_ASINS_FILE = DATA_DIR / "rendered_asins.json"
+
+PRESENTER_PROFILES: list[dict[str, Any]] = [
+    {
+        "id": "ananya",
+        "name": "Ananya",
+        "role": "Skincare & Beauty Host",
+        "pattern": "ugc_creator_ananya_*.jpg",
+        "keywords": ("beauty", "skincare", "serum", "face", "skin", "cosmetic", "sunscreen", "moisturizer", "grooming"),
+    },
+    {
+        "id": "meera",
+        "name": "Meera",
+        "role": "Beauty & Wellness Host",
+        "pattern": "ugc_creator_meera_*.jpg",
+        "keywords": ("wellness", "health", "personal", "care", "ayurveda", "glow", "hair", "vitamins"),
+    },
+    {
+        "id": "priya",
+        "name": "Priya",
+        "role": "Lifestyle & Deals Host",
+        "pattern": "ugc_creator_priya_*.jpg",
+        "keywords": ("fashion", "home", "kitchen", "lifestyle", "appliance", "bag", "watch", "wear", "decor"),
+    },
+    {
+        "id": "kavya",
+        "name": "Kavya",
+        "role": "Tech & Smart Finds Host",
+        "pattern": "ugc_creator_kavya_*.jpg",
+        "keywords": ("electronics", "audio", "tech", "gadget", "earbud", "headphone", "power", "smart", "charger", "trimmer"),
+    },
+]
 
 BRAND_DOMAIN = "bharatbazaro.com"
 DEDUP_WINDOW_SECONDS = 7 * 24 * 3600
@@ -137,8 +171,9 @@ def normalize_deal(raw: dict[str, Any]) -> dict[str, Any]:
         "affiliate_url": str(
             raw.get("affiliate_url") or f"https://www.amazon.in/dp/{asin}?tag=dammaiprasad-21"
         ).strip(),
+        "image_url": str(raw.get("image_url") or "").strip(),
         "default_lang": str(raw.get("default_lang") or "en").strip().lower(),
-        "default_voice": str(raw.get("default_voice") or "en-IN-PrabhatNeural").strip(),
+        "default_voice": str(raw.get("default_voice") or "en-IN-NeerjaNeural").strip(),
         "bgm": str(raw.get("bgm") or "").strip(),
         "theme": {
             "bgHex": str(theme_raw.get("bgHex") or "#0f172a"),
@@ -150,7 +185,107 @@ def normalize_deal(raw: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def build_script(deal: dict[str, Any], lang: str) -> str:
+def _resolve_asset_by_glob(pattern: str) -> Path | None:
+    if not IMAGES_DIR.exists():
+        return None
+    matches = sorted(IMAGES_DIR.glob(pattern))
+    return matches[0] if matches else None
+
+
+def pick_presenter(deal: dict[str, Any]) -> dict[str, Any]:
+    haystack = f"{deal.get('category', '')} {deal.get('title', '')}".lower()
+    matched: list[dict[str, Any]] = []
+    for profile in PRESENTER_PROFILES:
+        if any(kw in haystack for kw in profile["keywords"]):
+            matched.append(profile)
+
+    pool = matched if matched else PRESENTER_PROFILES
+    digest = int(hashlib.sha256(str(deal.get("asin", "DEAL")).encode("utf-8")).hexdigest()[:8], 16)
+    chosen = dict(pool[digest % len(pool)])
+    chosen["image_path"] = _resolve_asset_by_glob(chosen["pattern"])
+    return chosen
+
+
+def _download_image(url: str, timeout: int = 8) -> Image.Image | None:
+    if not url or not url.startswith(("http://", "https://")):
+        return None
+    headers = {
+        "User-Agent": (
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+            "(KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36"
+        ),
+        "Accept": "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
+    }
+    try:
+        resp = requests.get(url, headers=headers, timeout=timeout)
+        if resp.status_code != 200 or len(resp.content) < 2048:
+            return None
+        img = Image.open(io.BytesIO(resp.content)).convert("RGBA")
+        if min(img.size) < 160:
+            return None
+        return img
+    except Exception:
+        return None
+
+
+def fetch_product_image(deal: dict[str, Any]) -> Image.Image | None:
+    # 1. Explicit deal image_url if supplied
+    direct_url = str(deal.get("image_url") or "").strip()
+    if direct_url:
+        img = _download_image(direct_url, timeout=8)
+        if img is not None:
+            print(f"[visual] Loaded product photo from deal image_url for {deal['asin']}")
+            return img
+
+    # 2. Live Amazon India product photo lookup (fast timeout, graceful fallback if blocked)
+    asin = str(deal.get("asin") or "").strip().upper()
+    if asin and asin != "UNKNOWN":
+        try:
+            page_headers = {
+                "User-Agent": (
+                    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+                    "(KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36"
+                ),
+                "Accept-Language": "en-IN,en;q=0.9",
+            }
+            resp = requests.get(f"https://www.amazon.in/dp/{asin}", headers=page_headers, timeout=6)
+            if resp.status_code == 200 and resp.text:
+                html = resp.text
+                patterns = [
+                    r'"hiRes"\s*:\s*"(https://m\.media-amazon\.com/images/I/[^"]+)"',
+                    r'"large"\s*:\s*"(https://m\.media-amazon\.com/images/I/[^"]+)"',
+                    r'data-old-hires="(https://m\.media-amazon\.com/images/I/[^"]+)"',
+                    r'property="og:image"\s+content="(https://[^"]+)"',
+                ]
+                for pat in patterns:
+                    found = re.search(pat, html)
+                    if found:
+                        candidate_url = found.group(1).replace("\\u002F", "/")
+                        if "captcha" in candidate_url.lower() or "sprite" in candidate_url.lower():
+                            continue
+                        img = _download_image(candidate_url, timeout=8)
+                        if img is not None:
+                            print(f"[visual] Fetched live Amazon product photo for {asin}")
+                            return img
+        except Exception as exc:
+            print(f"[info] Amazon product photo lookup skipped for {asin}: {exc}")
+
+    # 3. Bundled beauty/skincare studio cutaway fallback for beauty deals
+    haystack = f"{deal.get('category', '')} {deal.get('title', '')}".lower()
+    if any(k in haystack for k in ("beauty", "skincare", "serum", "face", "sunscreen", "moisturizer", "cosmetic", "glow")):
+        pattern = "ugc_product_serum_closeup_*.jpg" if "serum" in haystack else "ugc_product_skincare_flatlay_*.jpg"
+        fallback_path = _resolve_asset_by_glob(pattern) or _resolve_asset_by_glob("ugc_product_*.jpg")
+        if fallback_path and fallback_path.exists():
+            try:
+                print(f"[visual] Using bundled beauty product cutaway ({fallback_path.name})")
+                return Image.open(fallback_path).convert("RGBA")
+            except Exception:
+                pass
+
+    return None
+
+
+def build_script(deal: dict[str, Any], lang: str, presenter: dict[str, Any] | None = None) -> str:
     title = deal["title"]
     price = f"{deal['price']:,}"
     mrp = f"{deal['mrp']:,}"
@@ -158,18 +293,19 @@ def build_script(deal: dict[str, Any], lang: str) -> str:
     discount = deal["discount"]
     rating = deal["rating"]
     reviews = f"{deal['reviews']:,}"
+    host_name = (presenter or {}).get("name") or "Ananya"
 
     if lang == "hi":
         return (
-            f"आज का धमाकेदार डील अलर्ट! {title} अब मिल रहा है फ्लैट {discount} प्रतिशत छूट पर। "
+            f"नमस्ते दोस्तों! मैं हूँ {host_name}। आज की सबसे शानदार डील देखिए — {title}, अब फ्लैट {discount} प्रतिशत छूट पर! "
             f"इसका एमआरपी {mrp} रुपये है, लेकिन आज आप इसे सिर्फ {price} रुपये में ले सकते हैं और सीधे {savings} रुपये बचा सकते हैं। "
-            f"इस प्रोडक्ट को {reviews} से ज्यादा ग्राहकों ने {rating} स्टार रेटिंग दी है। "
+            f"{reviews} से ज्यादा ग्राहकों ने इसे {rating} स्टार रेटिंग दी है। "
             f"स्टॉक खत्म होने से पहले अभी bharatbazaro.com पर जाएं और यह शानदार डील ग्रैब करें!"
         )
     return (
-        f"Massive price drop alert! {title} is now at {discount} percent off. "
-        f"Grab it today for just {price} rupees instead of {mrp} rupees and save flat {savings} rupees. "
-        f"Rated {rating} stars by over {reviews} verified buyers. "
+        f"Hi friends, I'm {host_name}! Look at today's top deal — {title}, now at a flat {discount} percent off. "
+        f"Grab it today for just {price} rupees instead of {mrp} rupees and save {savings} rupees instantly. "
+        f"Loved by over {reviews} verified buyers with a {rating} star rating. "
         f"Visit bharatbazaro.com right now before this deal sells out!"
     )
 
@@ -190,15 +326,17 @@ def synthesize_with_gemini_tts(script: str, lang: str, out_path: Path) -> bool:
     if not api_key:
         return False
 
-    voice_name = "Kore" if lang == "hi" else "Puck"
+    # Use expressive female voices for both Hindi and English so the narration always
+    # matches our on-screen Indian AI saleswoman presenter.
+    voice_name = "Kore" if lang == "hi" else "Zephyr"
     url = (
         f"https://generativelanguage.googleapis.com/v1beta/models/"
         f"{GEMINI_TTS_MODEL}:generateContent?key={api_key}"
     )
     style_prompt = (
-        "Energetic, warm Hindi deal showcase host for BharatBazaro with clear natural pronunciation"
+        "Warm, friendly, expressive Indian woman product presenter showcasing an amazing BharatBazaro deal to a friend with natural Hindi pronunciation and energetic pacing"
         if lang == "hi"
-        else "Energetic, persuasive English BharatBazaro deal showcase host with crisp pacing"
+        else "Warm, friendly, expressive Indian woman product presenter showcasing an amazing BharatBazaro deal with natural Indian-English warmth and crisp conversational pacing"
     )
     payload = {
         "contents": [
@@ -280,8 +418,14 @@ def synthesize_voiceover(script: str, deal: dict[str, Any], lang: str, work_dir:
     raw_voice = deal.get("default_voice", "")
     edge_voice = raw_voice.replace("-Female", "").replace("-Male", "").strip()
     expected_prefix = "hi-IN-" if lang == "hi" else "en-"
-    if not edge_voice or "Neural" not in edge_voice or not edge_voice.startswith(expected_prefix):
-        edge_voice = "hi-IN-SwaraNeural" if lang == "hi" else "en-IN-PrabhatNeural"
+    male_voices = ("Prabhat", "Madhur", "Guy", "Andrew", "Christopher")
+    if (
+        not edge_voice
+        or "Neural" not in edge_voice
+        or not edge_voice.startswith(expected_prefix)
+        or any(mv in edge_voice for mv in male_voices)
+    ):
+        edge_voice = "hi-IN-SwaraNeural" if lang == "hi" else "en-IN-NeerjaNeural"
 
     try:
         asyncio.run(_edge_tts_save(script, edge_voice, mp3_path))
@@ -410,125 +554,378 @@ def draw_centered_wrapped(
     return y
 
 
-def render_deal_slides(deal: dict[str, Any], work_dir: Path) -> list[Path]:
+def fit_cover(img: Image.Image, target_w: int, target_h: int, anchor_y: float = 0.22) -> Image.Image:
+    resampling = getattr(Image, "Resampling", Image).LANCZOS
+    fitted = ImageOps.fit(img.convert("RGBA"), (target_w, target_h), method=resampling, centering=(0.5, anchor_y))
+    return fitted
+
+
+def make_rounded_image(img: Image.Image, radius: int) -> Image.Image:
+    rgba = img.convert("RGBA")
+    mask = Image.new("L", rgba.size, 0)
+    mdraw = ImageDraw.Draw(mask)
+    mdraw.rounded_rectangle([0, 0, rgba.width, rgba.height], radius=radius, fill=255)
+    out = Image.new("RGBA", rgba.size, (0, 0, 0, 0))
+    out.paste(rgba, (0, 0), mask)
+    return out
+
+
+def make_circular_avatar(
+    img: Image.Image,
+    size: int,
+    border_rgb: tuple[int, int, int],
+    border_w: int = 8,
+) -> Image.Image:
+    inner = max(32, size - border_w * 2)
+    portrait = fit_cover(img, inner, inner, anchor_y=0.18)
+    mask = Image.new("L", (inner, inner), 0)
+    ImageDraw.Draw(mask).ellipse([0, 0, inner, inner], fill=255)
+
+    canvas = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    cdraw = ImageDraw.Draw(canvas)
+    cdraw.ellipse([0, 0, size - 1, size - 1], fill=(*border_rgb, 255))
+    cdraw.ellipse([border_w - 2, border_w - 2, size - border_w + 1, size - border_w + 1], fill=(15, 23, 42, 255))
+    canvas.paste(portrait, (border_w, border_w), mask)
+    return canvas
+
+
+def fit_contain_studio_card(
+    product_img: Image.Image,
+    box_w: int,
+    box_h: int,
+    pad: int = 24,
+    radius: int = 34,
+) -> Image.Image:
+    card = Image.new("RGBA", (box_w, box_h), (255, 255, 255, 250))
+    resampling = getattr(Image, "Resampling", Image).LANCZOS
+    max_w = max(40, box_w - pad * 2)
+    max_h = max(40, box_h - pad * 2)
+    copy_img = product_img.convert("RGBA").copy()
+    copy_img.thumbnail((max_w, max_h), resampling)
+    px = (box_w - copy_img.width) // 2
+    py = (box_h - copy_img.height) // 2
+    card.paste(copy_img, (px, py), copy_img)
+    return make_rounded_image(card, radius=radius)
+
+
+def apply_vertical_scrim(
+    canvas: Image.Image,
+    y_start: int,
+    y_end: int,
+    top_alpha: int,
+    bottom_alpha: int,
+    rgb: tuple[int, int, int] = (7, 10, 18),
+) -> Image.Image:
+    scrim = Image.new("RGBA", canvas.size, (0, 0, 0, 0))
+    sdraw = ImageDraw.Draw(scrim)
+    span = max(1, y_end - y_start)
+    for y in range(y_start, min(canvas.height, y_end), 4):
+        ratio = (y - y_start) / span
+        alpha = int(top_alpha + (bottom_alpha - top_alpha) * ratio)
+        sdraw.rectangle([0, y, canvas.width, min(y_end, y + 4)], fill=(*rgb, max(0, min(255, alpha))))
+    return Image.alpha_composite(canvas, scrim)
+
+
+def draw_presenter_badge(
+    draw: ImageDraw.ImageDraw,
+    presenter: dict[str, Any],
+    accent_rgb: tuple[int, int, int],
+    x: int = 48,
+    y: int = 162,
+) -> None:
+    label = f"{presenter['name']}  ·  {presenter['role']}"
+    font = load_font(28, bold=True)
+    bbox = draw.textbbox((0, 0), label, font=font)
+    tw = bbox[2] - bbox[0]
+    pad_x = 26
+    box_w = min(WIDTH - x - 48, tw + pad_x * 2 + 24)
+    draw.rounded_rectangle(
+        [x, y, x + box_w, y + 60],
+        radius=30,
+        fill=(10, 14, 24, 212),
+        outline=(255, 255, 255, 110),
+        width=2,
+    )
+    draw.ellipse([x + 20, y + 21, x + 38, y + 39], fill=(*accent_rgb, 255))
+    draw.text((x + 50, y + 14), label, font=font, fill=(255, 255, 255, 255))
+
+
+def draw_product_showcase_box(
+    canvas: Image.Image,
+    product_img: Image.Image | None,
+    deal: dict[str, Any],
+    box: tuple[int, int, int, int],
+    accent_rgb: tuple[int, int, int],
+    header_rgb: tuple[int, int, int],
+    show_discount_tag: bool = True,
+) -> None:
+    x1, y1, x2, y2 = box
+    w, h = x2 - x1, y2 - y1
+    draw = ImageDraw.Draw(canvas)
+
+    # Soft shadow + border frame
+    draw.rounded_rectangle([x1 - 6, y1 - 6, x2 + 6, y2 + 6], radius=40, fill=(0, 0, 0, 130))
+    if product_img is not None:
+        studio = fit_contain_studio_card(product_img, w, h, pad=max(16, min(w, h) // 14), radius=34)
+        canvas.alpha_composite(studio, (x1, y1))
+        draw.rounded_rectangle([x1, y1, x2, y2], radius=34, outline=(*accent_rgb, 235), width=4)
+    else:
+        # Styled high-contrast product card when live photo isn't reachable
+        draw.rounded_rectangle(
+            [x1, y1, x2, y2],
+            radius=34,
+            fill=(15, 23, 42, 238),
+            outline=(*accent_rgb, 240),
+            width=4,
+        )
+        tag_font = load_font(max(24, min(34, w // 14)), bold=True)
+        cat_text = deal["category"].upper()[:24]
+        tb = draw.textbbox((0, 0), cat_text, font=tag_font)
+        draw.text((x1 + (w - (tb[2] - tb[0])) // 2, y1 + h // 6), cat_text, font=tag_font, fill=(*accent_rgb, 255))
+
+        t_font = load_font(max(26, min(44, w // 12)), bold=True)
+        wrapped = textwrap.wrap(deal["title"], width=max(14, w // 26))[:4]
+        ty = y1 + h // 3
+        for line in wrapped:
+            lb = draw.textbbox((0, 0), line, font=t_font)
+            draw.text((x1 + (w - (lb[2] - lb[0])) // 2, ty), line, font=t_font, fill=(255, 255, 255, 255))
+            ty += (lb[3] - lb[1]) + 12
+
+        p_font = load_font(max(30, min(52, w // 10)), bold=True)
+        p_text = f"₹{deal['price']:,}"
+        pb = draw.textbbox((0, 0), p_text, font=p_font)
+        draw.text((x1 + (w - (pb[2] - pb[0])) // 2, y2 - h // 5), p_text, font=p_font, fill=(52, 211, 153, 255))
+
+    if show_discount_tag:
+        badge_text = f"-{deal['discount']}%"
+        bfont = load_font(30, bold=True)
+        bb = draw.textbbox((0, 0), badge_text, font=bfont)
+        bw = (bb[2] - bb[0]) + 34
+        bh = 52
+        bx1, by1 = x2 - bw - 14, y1 + 14
+        draw.rounded_rectangle([bx1, by1, bx1 + bw, by1 + bh], radius=26, fill=(*header_rgb, 248))
+        draw.text((bx1 + 17, by1 + 9), badge_text, font=bfont, fill=(255, 255, 255, 255))
+
+
+def render_deal_slides(
+    deal: dict[str, Any],
+    work_dir: Path,
+    presenter: dict[str, Any] | None = None,
+    product_img: Image.Image | None = None,
+) -> list[Path]:
     bg_rgb = hex_to_rgb(deal["theme"]["bgHex"], (15, 23, 42))
     accent_rgb = hex_to_rgb(deal["theme"]["accentHex"], (251, 191, 36))
     header_rgb = hex_to_rgb(deal["theme"]["headerHex"], (234, 88, 12))
+
+    presenter_info = presenter or pick_presenter(deal)
+    avatar_img: Image.Image | None = None
+    avatar_path = presenter_info.get("image_path")
+    if isinstance(avatar_path, Path) and avatar_path.exists():
+        try:
+            avatar_img = Image.open(avatar_path).convert("RGBA")
+            print(f"[visual] Casting Indian AI saleswoman: {presenter_info['name']} ({avatar_path.name})")
+        except Exception as exc:
+            print(f"[warn] Could not load presenter portrait {avatar_path}: {exc}")
+
+    if product_img is None:
+        product_img = fetch_product_image(deal)
 
     slide_paths: list[Path] = []
     total_slides = 4
 
     for idx in range(total_slides):
-        img = draw_gradient_backdrop(bg_rgb, accent_rgb)
-        draw = ImageDraw.Draw(img)
-
-        # Central frosted card
-        card_box = [72, 240, WIDTH - 72, HEIGHT - 280]
-        draw.rounded_rectangle(card_box, radius=44, fill=(18, 24, 38, 195), outline=(255, 255, 255, 55), width=3)
-
         if idx == 0:
-            # Slide 1: Mega Discount Hook
-            badge_font = load_font(38, bold=True)
-            badge_text = f"⚡ {deal['theme']['hookBadge']}"
-            draw.rounded_rectangle([180, 310, WIDTH - 180, 396], radius=43, fill=(*header_rgb, 255))
-            draw_centered_wrapped(draw, badge_text, 330, badge_font, (255, 255, 255, 255), max_chars=26)
+            # Slide 1: Full-bleed Indian AI saleswoman + Floating Product Spotlight Card
+            if avatar_img is not None:
+                img = fit_cover(avatar_img, WIDTH, HEIGHT, anchor_y=0.20)
+                img = apply_vertical_scrim(img, 120, 420, top_alpha=155, bottom_alpha=0)
+                img = apply_vertical_scrim(img, 860, HEIGHT, top_alpha=0, bottom_alpha=242)
+            else:
+                img = draw_gradient_backdrop(bg_rgb, accent_rgb)
 
-            big_font = load_font(150, bold=True)
-            draw_centered_wrapped(draw, f"{deal['discount']}% OFF", 480, big_font, (*accent_rgb, 255), max_chars=12)
+            draw = ImageDraw.Draw(img)
+            draw_presenter_badge(draw, presenter_info, accent_rgb, x=48, y=164)
 
-            title_font = load_font(56, bold=True)
-            draw_centered_wrapped(draw, deal["title"], 740, title_font, (255, 255, 255, 255), max_chars=22, line_gap=22)
+            # Floating real product showcase inset at upper-right so viewer sees creator + product immediately
+            draw_product_showcase_box(
+                img,
+                product_img,
+                deal,
+                (632, 244, WIDTH - 44, 668),
+                accent_rgb,
+                header_rgb,
+                show_discount_tag=True,
+            )
 
-            sub_font = load_font(38, bold=False)
-            draw_centered_wrapped(draw, deal["category"], 1180, sub_font, (203, 213, 225, 255), max_chars=30)
+            # Lower hook panel (kept cleanly above y=1630 for the live waveform bar)
+            badge_font = load_font(34, bold=True)
+            badge_text = f"⚡ {deal['theme']['hookBadge'][:28]}"
+            draw.rounded_rectangle([168, 1020, WIDTH - 168, 1098], radius=39, fill=(*header_rgb, 245))
+            draw_centered_wrapped(draw, badge_text, 1038, badge_font, (255, 255, 255, 255), max_chars=28)
+
+            big_font = load_font(134, bold=True)
+            draw_centered_wrapped(draw, f"{deal['discount']}% OFF", 1126, big_font, (*accent_rgb, 255), max_chars=12)
+
+            title_font = load_font(50, bold=True)
+            title_end_y = draw_centered_wrapped(
+                draw,
+                deal["title"][:68],
+                1308,
+                title_font,
+                (255, 255, 255, 255),
+                max_chars=25,
+                line_gap=16,
+            )
+            sub_font = load_font(34, bold=False)
+            draw_centered_wrapped(
+                draw,
+                f"{deal['category']}  ·  ₹{deal['price']:,}",
+                min(1552, title_end_y + 18),
+                sub_font,
+                (226, 232, 240, 255),
+                max_chars=34,
+            )
 
         elif idx == 1:
-            # Slide 2: Price Drop Reveal
-            label_font = load_font(44, bold=True)
-            draw_centered_wrapped(draw, "TODAY'S DEAL PRICE", 340, label_font, (*accent_rgb, 255), max_chars=24)
+            # Slide 2: Large Product Close-Up Spotlight + Saleswoman PiP + Price Drop Reveal
+            img = draw_gradient_backdrop(bg_rgb, accent_rgb)
+            draw = ImageDraw.Draw(img)
 
-            price_font = load_font(148, bold=True)
-            draw_centered_wrapped(draw, f"₹{deal['price']:,}", 470, price_font, (255, 255, 255, 255), max_chars=14)
+            # Large studio product showcase box
+            draw_product_showcase_box(
+                img,
+                product_img,
+                deal,
+                (84, 186, WIDTH - 84, 926),
+                accent_rgb,
+                header_rgb,
+                show_discount_tag=True,
+            )
 
-            mrp_font = load_font(52, bold=False)
-            mrp_text = f"MRP: ₹{deal['mrp']:,}"
-            draw_centered_wrapped(draw, mrp_text, 690, mrp_font, (148, 163, 184, 255), max_chars=20)
-            draw.line([(330, 725), (WIDTH - 330, 725)], fill=(248, 113, 113, 255), width=7)
+            # Circular Indian AI saleswoman PiP overlapping bottom-right of product showcase
+            if avatar_img is not None:
+                pip = make_circular_avatar(avatar_img, size=278, border_rgb=accent_rgb, border_w=9)
+                img.alpha_composite(pip, (WIDTH - 328, 694))
+                pip_name = presenter_info["name"]
+                pfont = load_font(26, bold=True)
+                pb = draw.textbbox((0, 0), pip_name, font=pfont)
+                pw = (pb[2] - pb[0]) + 36
+                px = WIDTH - 189 - pw // 2
+                draw.rounded_rectangle([px, 944, px + pw, 988], radius=22, fill=(10, 14, 24, 235), outline=(*accent_rgb, 255), width=2)
+                draw.text((px + 18, 952), pip_name, font=pfont, fill=(255, 255, 255, 255))
 
-            save_box = [170, 840, WIDTH - 170, 980]
-            draw.rounded_rectangle(save_box, radius=32, fill=(16, 185, 129, 240))
-            save_font = load_font(56, bold=True)
-            draw_centered_wrapped(draw, f"YOU SAVE ₹{deal['savings']:,}", 876, save_font, (255, 255, 255, 255), max_chars=22)
+            # Price Reveal Glass Card (y=1016..1618)
+            draw.rounded_rectangle(
+                [76, 1016, WIDTH - 76, 1618],
+                radius=40,
+                fill=(15, 23, 42, 224),
+                outline=(255, 255, 255, 65),
+                width=3,
+            )
+            label_font = load_font(38, bold=True)
+            draw_centered_wrapped(draw, "TODAY'S DEAL PRICE", 1052, label_font, (*accent_rgb, 255), max_chars=24)
 
-            title_font = load_font(44, bold=True)
-            draw_centered_wrapped(draw, deal["title"], 1090, title_font, (226, 232, 240, 255), max_chars=26, line_gap=18)
+            price_font = load_font(126, bold=True)
+            draw_centered_wrapped(draw, f"₹{deal['price']:,}", 1118, price_font, (255, 255, 255, 255), max_chars=14)
+
+            mrp_font = load_font(46, bold=False)
+            draw_centered_wrapped(draw, f"MRP: ₹{deal['mrp']:,}", 1286, mrp_font, (148, 163, 184, 255), max_chars=20)
+            draw.line([(345, 1316), (WIDTH - 345, 1316)], fill=(248, 113, 113, 255), width=6)
+
+            save_box = [170, 1384, WIDTH - 170, 1496]
+            draw.rounded_rectangle(save_box, radius=32, fill=(16, 185, 129, 242))
+            save_font = load_font(50, bold=True)
+            draw_centered_wrapped(draw, f"YOU SAVE ₹{deal['savings']:,}", 1412, save_font, (255, 255, 255, 255), max_chars=22)
+
+            sub_font = load_font(32, bold=False)
+            draw_centered_wrapped(draw, deal["title"][:44], 1534, sub_font, (226, 232, 240, 255), max_chars=34)
 
         elif idx == 2:
-            # Slide 3: Verified Social Proof
-            label_font = load_font(44, bold=True)
-            draw_centered_wrapped(draw, "VERIFIED BUYER RATING", 340, label_font, (*accent_rgb, 255), max_chars=26)
+            # Slide 3: Split Saleswoman Portrait + Verified Social Proof & Product Thumbnail
+            img = draw_gradient_backdrop(bg_rgb, accent_rgb)
+            draw = ImageDraw.Draw(img)
 
-            star_font = load_font(138, bold=True)
-            draw_centered_wrapped(draw, f"★ {deal['rating']} / 5", 490, star_font, (250, 204, 21, 255), max_chars=14)
+            if avatar_img is not None:
+                portrait = make_rounded_image(fit_cover(avatar_img, WIDTH - 128, 820, anchor_y=0.18), radius=42)
+                img.alpha_composite(portrait, (64, 174))
+                draw.rounded_rectangle([64, 174, WIDTH - 64, 994], radius=42, outline=(255, 255, 255, 80), width=3)
+                draw_presenter_badge(draw, presenter_info, accent_rgb, x=92, y=202)
+            else:
+                draw.rounded_rectangle([64, 174, WIDTH - 64, 994], radius=42, fill=(18, 24, 38, 200), outline=(255, 255, 255, 65), width=3)
 
-            rev_font = load_font(54, bold=True)
-            draw_centered_wrapped(
-                draw,
-                f"{deal['reviews']:,}+ Happy Buyers",
-                730,
-                rev_font,
-                (255, 255, 255, 255),
-                max_chars=22,
+            # Lower Verified Social Proof Panel (y=1030..1618)
+            draw.rounded_rectangle(
+                [64, 1030, WIDTH - 64, 1618],
+                radius=40,
+                fill=(15, 23, 42, 230),
+                outline=(*accent_rgb, 180),
+                width=3,
             )
 
-            pill_box = [170, 910, WIDTH - 170, 1030]
-            draw.rounded_rectangle(pill_box, radius=30, fill=(255, 255, 255, 28), outline=(*accent_rgb, 220), width=3)
-            cat_font = load_font(42, bold=True)
-            draw_centered_wrapped(draw, f"Category: {deal['category']}", 944, cat_font, (255, 255, 255, 255), max_chars=28)
+            # Left product thumbnail inside review card
+            thumb_box = (104, 1118, 356, 1370)
+            draw_product_showcase_box(img, product_img, deal, thumb_box, accent_rgb, header_rgb, show_discount_tag=False)
 
-            sub_font = load_font(40, bold=False)
-            draw_centered_wrapped(
-                draw,
-                f"Curated Daily on {BRAND_DOMAIN}",
-                1140,
-                sub_font,
-                (203, 213, 225, 255),
-                max_chars=30,
-            )
+            # Right rating & buyer trust stack
+            rx = 394
+            lbl_font = load_font(34, bold=True)
+            draw.text((rx, 1086), "VERIFIED BUYER RATING", font=lbl_font, fill=(*accent_rgb, 255))
+
+            star_font = load_font(96, bold=True)
+            draw.text((rx, 1148), f"★ {deal['rating']} / 5", font=star_font, fill=(250, 204, 21, 255))
+
+            rev_font = load_font(44, bold=True)
+            draw.text((rx, 1280), f"{deal['reviews']:,}+ Happy Buyers", font=rev_font, fill=(255, 255, 255, 255))
+
+            cat_font = load_font(32, bold=False)
+            draw.text((rx, 1352), deal["category"][:26], font=cat_font, fill=(203, 213, 225, 255))
+
+            # Full-width product title footer inside panel
+            title_font = load_font(36, bold=True)
+            draw_centered_wrapped(draw, deal["title"][:62], 1446, title_font, (255, 255, 255, 255), max_chars=32, line_gap=12)
 
         else:
-            # Slide 4: bharatbazaro.com Spotlight End Card
-            top_font = load_font(46, bold=True)
-            draw_centered_wrapped(draw, "LIMITED TIME OFFER", 350, top_font, (*accent_rgb, 255), max_chars=24)
+            # Slide 4: Saleswoman Closing CTA + Floating Product Summary + bharatbazaro.com
+            if avatar_img is not None:
+                img = fit_cover(avatar_img, WIDTH, HEIGHT, anchor_y=0.22)
+                img = apply_vertical_scrim(img, 120, 380, top_alpha=150, bottom_alpha=0)
+                img = apply_vertical_scrim(img, 760, HEIGHT, top_alpha=0, bottom_alpha=245)
+            else:
+                img = draw_gradient_backdrop(bg_rgb, accent_rgb)
 
-            domain_box = [110, 500, WIDTH - 110, 680]
-            draw.rounded_rectangle(domain_box, radius=42, fill=(*header_rgb, 255), outline=(255, 255, 255, 180), width=4)
-            domain_font = load_font(78, bold=True)
-            draw_centered_wrapped(draw, BRAND_DOMAIN, 544, domain_font, (255, 255, 255, 255), max_chars=20)
+            draw = ImageDraw.Draw(img)
+            draw_presenter_badge(draw, presenter_info, accent_rgb, x=48, y=164)
 
-            price_font = load_font(60, bold=True)
-            draw_centered_wrapped(
-                draw,
-                f"₹{deal['price']:,}  •  {deal['discount']}% OFF",
-                790,
-                price_font,
-                (250, 204, 21, 255),
-                max_chars=22,
+            # Floating Product Summary Strip (y=936..1216)
+            draw.rounded_rectangle(
+                [76, 936, WIDTH - 76, 1216],
+                radius=38,
+                fill=(15, 23, 42, 232),
+                outline=(255, 255, 255, 90),
+                width=3,
             )
+            draw_product_showcase_box(img, product_img, deal, (108, 968, 324, 1184), accent_rgb, header_rgb, show_discount_tag=False)
 
-            cta_sub_font = load_font(44, bold=True)
-            draw_centered_wrapped(
-                draw,
-                "Check Description or Bio Link Now",
-                940,
-                cta_sub_font,
-                (255, 255, 255, 255),
-                max_chars=24,
-                line_gap=18,
-            )
+            sx = 358
+            t_font = load_font(38, bold=True)
+            ty = 982
+            for line in textwrap.wrap(deal["title"][:56], width=22)[:2]:
+                draw.text((sx, ty), line, font=t_font, fill=(255, 255, 255, 255))
+                ty += 48
+            pr_font = load_font(54, bold=True)
+            draw.text((sx, 1106), f"₹{deal['price']:,}  ·  {deal['discount']}% OFF", font=pr_font, fill=(250, 204, 21, 255))
 
-            asin_font = load_font(34, bold=False)
-            draw_centered_wrapped(draw, f"ASIN: {deal['asin']}", 1160, asin_font, (148, 163, 184, 255), max_chars=26)
+            # Bold bharatbazaro.com CTA Button
+            domain_box = [96, 1268, WIDTH - 96, 1424]
+            draw.rounded_rectangle(domain_box, radius=42, fill=(*header_rgb, 255), outline=(255, 255, 255, 190), width=4)
+            domain_font = load_font(72, bold=True)
+            draw_centered_wrapped(draw, BRAND_DOMAIN, 1304, domain_font, (255, 255, 255, 255), max_chars=20)
+
+            cta_sub_font = load_font(40, bold=True)
+            draw_centered_wrapped(draw, "Grab This Deal via Bio or Description Link", 1468, cta_sub_font, (255, 255, 255, 255), max_chars=34)
+
+            asin_font = load_font(30, bold=False)
+            draw_centered_wrapped(draw, f"Verified Pick by {presenter_info['name']}  ·  ASIN: {deal['asin']}", 1546, asin_font, (203, 213, 225, 255), max_chars=40)
 
         draw_branding_chrome(img, deal, idx, total_slides)
         slide_file = work_dir / f"slide_{idx}.png"
@@ -635,9 +1032,15 @@ def compose_video_ffmpeg(
     fade_out_start = max(0.5, total_dur - 1.2)
 
     if narration and narration.exists() and bgm and bgm.exists():
-        audio_filter = (
-            f"[1:a]aformat=sample_rates=44100:channel_layouts=stereo,volume=1.15[voice];"
-            f"[2:a]aformat=sample_rates=44100:channel_layouts=stereo,volume=0.14,"
+        # Overlay a live voice-reactive FFmpeg showwaves bar above the bottom CTA ribbon
+        # and auto-duck the background music beneath the saleswoman's voiceover.
+        mux_filter = (
+            f"[1:a]asplit=2[voice_mix][voice_wave];"
+            f"[voice_wave]aformat=channel_layouts=mono,"
+            f"showwaves=s=480x58:mode=cline:colors=0xfbbf24|0xffffff:rate=30,format=rgba[wave];"
+            f"[0:v][wave]overlay=(W-w)/2:H-254:shortest=1[vfinal];"
+            f"[voice_mix]aformat=sample_rates=44100:channel_layouts=stereo,volume=1.18[voice];"
+            f"[2:a]aformat=sample_rates=44100:channel_layouts=stereo,volume=0.12,"
             f"afade=t=in:st=0:d=0.6,afade=t=out:st={fade_out_start:.2f}:d=1.2[bgm];"
             f"[voice][bgm]amix=inputs=2:duration=first:dropout_transition=2[aout]"
         )
@@ -653,13 +1056,17 @@ def compose_video_ffmpeg(
             "-i",
             str(bgm),
             "-filter_complex",
-            audio_filter,
+            mux_filter,
             "-map",
-            "0:v:0",
+            "[vfinal]",
             "-map",
             "[aout]",
             "-c:v",
-            "copy",
+            "libx264",
+            "-preset",
+            "veryfast",
+            "-pix_fmt",
+            "yuv420p",
             "-c:a",
             "aac",
             "-b:a",
@@ -670,6 +1077,12 @@ def compose_video_ffmpeg(
             str(output_mp4),
         ]
     elif narration and narration.exists():
+        mux_filter = (
+            f"[1:a]asplit=2[voice_out][voice_wave];"
+            f"[voice_wave]aformat=channel_layouts=mono,"
+            f"showwaves=s=480x58:mode=cline:colors=0xfbbf24|0xffffff:rate=30,format=rgba[wave];"
+            f"[0:v][wave]overlay=(W-w)/2:H-254:shortest=1[vfinal]"
+        )
         mux_cmd = [
             ffmpeg_bin,
             "-y",
@@ -677,12 +1090,18 @@ def compose_video_ffmpeg(
             str(visual_mp4),
             "-i",
             str(narration),
+            "-filter_complex",
+            mux_filter,
             "-map",
-            "0:v:0",
+            "[vfinal]",
             "-map",
-            "1:a:0",
+            "[voice_out]",
             "-c:v",
-            "copy",
+            "libx264",
+            "-preset",
+            "veryfast",
+            "-pix_fmt",
+            "yuv420p",
             "-c:a",
             "aac",
             "-b:a",
@@ -747,7 +1166,8 @@ def compose_video_ffmpeg(
 
 
 def render_deal(deal: dict[str, Any], lang: str, ffmpeg_bin: str) -> tuple[Path, Path]:
-    script = build_script(deal, lang)
+    presenter = pick_presenter(deal)
+    script = build_script(deal, lang, presenter=presenter)
     caption = build_caption(deal, lang)
 
     base_name = f"bharatbazaro_{deal['asin']}_{lang}"
@@ -758,7 +1178,7 @@ def render_deal(deal: dict[str, Any], lang: str, ffmpeg_bin: str) -> tuple[Path,
         work_dir = Path(tmp)
         narration = synthesize_voiceover(script, deal, lang, work_dir)
         duration_sec = probe_duration(ffmpeg_bin, narration) if narration else 16.0
-        slides = render_deal_slides(deal, work_dir)
+        slides = render_deal_slides(deal, work_dir, presenter=presenter)
         bgm = pick_bgm_path(deal.get("bgm", ""))
         compose_video_ffmpeg(ffmpeg_bin, slides, narration, bgm, duration_sec, output_mp4, work_dir)
 
