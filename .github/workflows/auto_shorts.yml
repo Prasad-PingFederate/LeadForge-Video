@@ -2,7 +2,7 @@ name: Auto Render 9:16 Deal Shorts
 
 on:
   schedule:
-    - cron: '35 13 * * *' # Daily at 6:35 PM IST (13:35 UTC)
+    - cron: '35 13 * * *' # Daily at 7:05 PM IST (13:35 UTC)
   repository_dispatch:
     types: [render_top_deals]
   workflow_dispatch:
@@ -12,7 +12,7 @@ on:
         type: boolean
         default: false
       max_videos:
-        description: Maximum number of shorts to render in this run
+        description: Deals per run (renders BOTH Hindi + English for each deal, e.g. 3 deals = 3 Hindi + 3 English = 6 videos)
         type: string
         default: "3"
 
@@ -39,7 +39,6 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-          cache: 'pip'
 
       - name: Install System Dependencies (FFmpeg & Linux Fonts)
         run: |
@@ -49,18 +48,19 @@ jobs:
       - name: Install Python Dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install --upgrade requests pillow "edge-tts>=6.1.12" piper-tts gtts imageio-ffmpeg google-api-python-client google-auth google-auth-oauthlib
+          pip install --upgrade requests pillow "edge-tts>=6.1.12" gtts imageio-ffmpeg google-api-python-client google-auth google-auth-oauthlib
 
-      - name: Render Top Deal Shorts from Queue
+      - name: Render Daily Hindi + English Deal Shorts (3 Hindi + 3 English)
         env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           FORCE_RENDER: ${{ github.event_name == 'workflow_dispatch' && inputs.force_render || 'false' }}
-          MAX_VIDEOS: ${{ github.event_name == 'workflow_dispatch' && inputs.max_videos || '3' }}
+          MAX_DEALS: ${{ github.event_name == 'workflow_dispatch' && inputs.max_videos || '3' }}
         run: |
           force_flag=""
           if [ "${FORCE_RENDER}" = "true" ]; then
             force_flag="--force"
           fi
-          python generate_deal_short.py --from-queue --max-deals "${MAX_VIDEOS}" ${force_flag}
+          python generate_deal_short.py --from-queue --max-deals "${MAX_DEALS}" --langs hi,en ${force_flag}
 
       - name: Upload rendered shorts to Google Drive
         env:
@@ -74,7 +74,7 @@ jobs:
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_STAGING_CHAT_ID: ${{ secrets.TELEGRAM_STAGING_CHAT_ID || secrets.ADMIN_CHAT_ID }}
-          MAX_DELIVER_SHORTS: ${{ github.event_name == 'workflow_dispatch' && inputs.max_videos || '3' }}
+          MAX_DELIVER_SHORTS: "6"
         run: |
           python deliver_short.py || true
 

@@ -10,7 +10,7 @@ import {
   type VideoTaskRecord,
   type VideoTransitionMode,
   type VisualFxPreset,
-} from './types';
+} from './types.ts';
 
 export const DEFAULT_BRAND_DOMAIN = 'bharatbazaro.com';
 

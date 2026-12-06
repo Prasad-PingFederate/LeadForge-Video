@@ -4,17 +4,13 @@ on:
   pull_request:
     paths:
       - Dockerfile
-      - requirements*.txt
-      - pyproject.toml
-      - uv.lock
+      - package.json
       - .github/workflows/security.yml
   push:
     branches: [main]
     paths:
       - Dockerfile
-      - requirements*.txt
-      - pyproject.toml
-      - uv.lock
+      - package.json
       - .github/workflows/security.yml
   schedule:
     - cron: "0 5 * * 1"
@@ -30,10 +26,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Build the production image with current base packages
-        run: >-
-          docker build --pull --tag mpt:security
-          --build-arg DOCKER_BUILD_MIRROR=default
-          --build-arg PIP_USE_OFFICIAL=1 .
+        run: docker build --pull --tag mpt:security .
 
       - name: Record all high and critical findings
         uses: aquasecurity/trivy-action@a9c7b0f06e461e9d4b4d1711f154ee024b8d7ab8 # v0.36.0
