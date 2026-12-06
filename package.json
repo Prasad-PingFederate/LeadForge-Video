@@ -8,7 +8,7 @@
     "build": "vite build",
     "start": "NODE_ENV=production node server.ts",
     "lint": "tsc --noEmit",
-    "test": "tsx --test src/lib/videoPipeline.test.ts"
+    "test": "tsx --test src/lib/videoPipeline.test.ts src/lib/ugcWorkflow.test.ts"
   },
   "dependencies": {
     "@google/genai": "^3.7.0",

@@ -7,6 +7,7 @@ import { SettingsModal } from './components/SettingsModal';
 import { SubtitlePanel } from './components/SubtitlePanel';
 import { TaskManagerModal } from './components/TaskManagerModal';
 import { TopBar } from './components/TopBar';
+import { UgcStudio } from './components/UgcStudio';
 import { VideoPanel } from './components/VideoPanel';
 import { VideoPreviewModal } from './components/VideoPreviewModal';
 import { I18N, type UILanguage } from './lib/i18n';
@@ -18,6 +19,7 @@ import {
   type DealMetadata,
   type RenderedAsinRecord,
   type RuntimeSettings,
+  type UgcCreatorConfig,
   type VideoParams,
   type VideoTaskRecord,
   type VoiceOption,
@@ -29,6 +31,7 @@ import {
 } from './lib/videoPipeline';
 
 export default function App() {
+  const [workspaceMode, setWorkspaceMode] = useState<'ugc' | 'studio'>('ugc');
   const [lang, setLang] = useState<UILanguage>('en');
   const [params, setParams] = useState<VideoParams>(DEFAULT_VIDEO_PARAMS);
   const [keywordsText, setKeywordsText] = useState('');
@@ -221,7 +224,11 @@ export default function App() {
     }
   };
 
-  const submitVideoTask = async (overrideParams?: Partial<VideoParams>, deal?: DealMetadata) => {
+  const submitVideoTask = async (
+    overrideParams?: Partial<VideoParams>,
+    deal?: DealMetadata,
+    ugcCreator?: UgcCreatorConfig
+  ) => {
     const merged: VideoParams = {
       ...params,
       ...overrideParams,
@@ -245,7 +252,11 @@ export default function App() {
       const res = await fetch('/api/v1/videos', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...merged, deal: deal ?? activeDeal }),
+        body: JSON.stringify({
+          ...merged,
+          deal: ugcCreator ? undefined : (deal ?? activeDeal),
+          ugc_creator: ugcCreator,
+        }),
       });
       const json = await res.json();
       if (!res.ok) {
@@ -355,6 +366,44 @@ export default function App() {
         />
 
         <main className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#e5e7eb] pb-3">
+            <div
+              role="tablist"
+              aria-label="Workspace Mode"
+              className="inline-flex items-center gap-1 rounded-lg bg-[#f0f2f6] p-1"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={workspaceMode === 'ugc'}
+                onClick={() => setWorkspaceMode('ugc')}
+                className={`rounded-md px-3.5 py-1.5 text-sm font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                  workspaceMode === 'ugc'
+                    ? 'bg-white text-[#1f2430] shadow-xs'
+                    : 'text-[#555867] hover:text-[#1f2430]'
+                }`}
+              >
+                UGC Beauty &amp; Review Studio
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={workspaceMode === 'studio'}
+                onClick={() => setWorkspaceMode('studio')}
+                className={`rounded-md px-3.5 py-1.5 text-sm font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                  workspaceMode === 'studio'
+                    ? 'bg-white text-[#1f2430] shadow-xs'
+                    : 'text-[#555867] hover:text-[#1f2430]'
+                }`}
+              >
+                Deal &amp; Video Studio
+              </button>
+            </div>
+            <p className="text-xs text-[#6b7280]">
+              bharatbazaro.com · 9:16 Indian Creator Reviews &amp; Daily Deal Shorts
+            </p>
+          </div>
+
           {errorBanner && (
             <div
               role="alert"
@@ -364,50 +413,6 @@ export default function App() {
               <span>{errorBanner}</span>
             </div>
           )}
-
-          <div className="grid grid-cols-1 items-start gap-4 md:grid-cols-2 xl:grid-cols-4">
-            <ScriptPanel
-              lang={lang}
-              params={params}
-              keywordsText={keywordsText}
-              onChange={updateParam}
-              onKeywordsTextChange={setKeywordsText}
-              onGenerateScriptAndKeywords={handleGenerateScriptAndKeywords}
-              onGenerateKeywordsOnly={handleGenerateKeywordsOnly}
-              generatingScript={generatingScript}
-              generatingKeywords={generatingKeywords}
-            />
-
-            <VideoPanel lang={lang} params={params} onChange={updateParam} />
-
-            <AudioPanel
-              lang={lang}
-              params={params}
-              voices={voices}
-              bgmFiles={bgmFiles}
-              onChange={updateParam}
-            />
-
-            <SubtitlePanel
-              lang={lang}
-              params={params}
-              fonts={fonts}
-              onChange={updateParam}
-              onRestoreDefaults={() =>
-                setParams((prev) => ({ ...prev, ...DEFAULT_SUBTITLE_SETTINGS }))
-              }
-            />
-          </div>
-
-          <button
-            type="button"
-            disabled={submittingVideo}
-            onClick={() => void submitVideoTask()}
-            className="flex w-full items-center justify-center gap-2 rounded-lg bg-[#ff4b4b] px-6 py-3 text-[15px] font-semibold text-white shadow-xs transition-colors hover:bg-[#e63939] disabled:opacity-60 cursor-pointer"
-          >
-            {submittingVideo && <Loader2 className="h-4 w-4 animate-spin" />}
-            <span>{submittingVideo ? t.generatingVideo : t.generateVideo}</span>
-          </button>
 
           {activeTask && (
             <section
@@ -455,6 +460,63 @@ export default function App() {
                 />
               </div>
             </section>
+          )}
+
+          {workspaceMode === 'ugc' ? (
+            <UgcStudio
+              bgmFiles={bgmFiles}
+              submittingVideo={submittingVideo}
+              onGenerateUgcVideo={(overrideParams, ugcCreator) => {
+                void submitVideoTask(overrideParams, undefined, ugcCreator);
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+            />
+          ) : (
+            <>
+              <div className="grid grid-cols-1 items-start gap-4 md:grid-cols-2 xl:grid-cols-4">
+                <ScriptPanel
+                  lang={lang}
+                  params={params}
+                  keywordsText={keywordsText}
+                  onChange={updateParam}
+                  onKeywordsTextChange={setKeywordsText}
+                  onGenerateScriptAndKeywords={handleGenerateScriptAndKeywords}
+                  onGenerateKeywordsOnly={handleGenerateKeywordsOnly}
+                  generatingScript={generatingScript}
+                  generatingKeywords={generatingKeywords}
+                />
+
+                <VideoPanel lang={lang} params={params} onChange={updateParam} />
+
+                <AudioPanel
+                  lang={lang}
+                  params={params}
+                  voices={voices}
+                  bgmFiles={bgmFiles}
+                  onChange={updateParam}
+                />
+
+                <SubtitlePanel
+                  lang={lang}
+                  params={params}
+                  fonts={fonts}
+                  onChange={updateParam}
+                  onRestoreDefaults={() =>
+                    setParams((prev) => ({ ...prev, ...DEFAULT_SUBTITLE_SETTINGS }))
+                  }
+                />
+              </div>
+
+              <button
+                type="button"
+                disabled={submittingVideo}
+                onClick={() => void submitVideoTask()}
+                className="flex w-full items-center justify-center gap-2 rounded-lg bg-[#ff4b4b] px-6 py-3 text-[15px] font-semibold text-white shadow-xs transition-colors hover:bg-[#e63939] disabled:opacity-60 cursor-pointer"
+              >
+                {submittingVideo && <Loader2 className="h-4 w-4 animate-spin" />}
+                <span>{submittingVideo ? t.generatingVideo : t.generateVideo}</span>
+              </button>
+            </>
           )}
         </main>
       </div>

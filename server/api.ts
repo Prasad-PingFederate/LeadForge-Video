@@ -8,6 +8,7 @@ import {
   generateScriptWithGemini,
   generateSpeechWithGemini,
   generateTermsWithGemini,
+  generateUgcScriptWithGemini,
   isGeminiConfigured,
   isGeminiTtsServer,
 } from './gemini.ts';
@@ -19,6 +20,7 @@ import {
   type DealMetadata,
   type RenderedAsinRecord,
   type RuntimeSettings,
+  type UgcCreatorConfig,
   type VideoParams,
   type VideoTaskRecord,
   type VoiceOption,
@@ -36,6 +38,13 @@ import {
   normalizeBrandWatermark,
   validateVideoParams,
 } from '../src/lib/videoPipeline.ts';
+import {
+  buildDeterministicUgcScript,
+  countWords,
+  estimateUgcDurationSec,
+  type UgcCategory,
+  type UgcLanguage,
+} from '../src/lib/ugcWorkflow.ts';
 
 const ROOT_DIR = process.cwd();
 const SONGS_DIR = path.join(ROOT_DIR, 'resource', 'songs');
@@ -373,9 +382,22 @@ async function runTaskPipeline(taskId: string, stopAt: 'video' | 'audio' | 'subt
           synthesizedDurationSec = ttsResult.durationSec;
         }
       } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err);
-        console.warn('[MoneyPrinterTurbo] Gemini TTS synthesis notice:', msg);
-        ttsNotice = `Gemini TTS could not synthesize audio (${msg}). Preview plays with BGM and SFX.`;
+        const rawMsg = err instanceof Error ? err.message : String(err);
+        console.warn('[MoneyPrinterTurbo] Gemini TTS synthesis notice:', rawMsg);
+        let friendlyReason = 'upstream TTS unavailable';
+        if (/API_KEY_INVALID|API key not valid|PERMISSION_DENIED/i.test(rawMsg)) {
+          friendlyReason = 'please check your GEMINI_API_KEY in Settings > Secrets';
+        } else if (/RESOURCE_EXHAUSTED|429|quota/i.test(rawMsg)) {
+          friendlyReason = 'API rate limit or quota reached';
+        } else {
+          try {
+            const parsed = JSON.parse(rawMsg) as { error?: { message?: string } };
+            friendlyReason = parsed.error?.message || rawMsg.slice(0, 120);
+          } catch {
+            friendlyReason = rawMsg.slice(0, 120);
+          }
+        }
+        ttsNotice = `Gemini 3.8 TTS skipped (${friendlyReason}). Preview plays with BGM and captions.`;
       }
     } else if (
       task.params.voice_mode === 'tts' &&
@@ -508,6 +530,68 @@ export function createApiRouter(): Router {
     const amount = Math.max(1, Math.min(20, Number(req.body?.amount) || 5));
     const terms = await generateTermsWithOptionalGemini(subject, script, amount);
     return res.json(okResponse({ video_terms: terms }));
+  });
+
+  router.post('/api/v1/ugc/script', async (req, res) => {
+    const product = String(req.body?.product || '').trim();
+    if (!product) {
+      return res.status(400).json({ status: 400, message: 'product is required', data: null });
+    }
+    const audience = String(req.body?.audience || 'Indian skincare & beauty shoppers').trim();
+    const rawCat = String(req.body?.category || 'skincare').toLowerCase();
+    const category: UgcCategory = (['skincare', 'fashion', 'food', 'gadgets', 'fitness'].includes(rawCat)
+      ? rawCat
+      : 'skincare') as UgcCategory;
+    const rawLang = String(req.body?.language || 'en').toLowerCase();
+    const language: UgcLanguage = (['en', 'hinglish', 'hi'].includes(rawLang) ? rawLang : 'en') as UgcLanguage;
+    const hookLine = String(req.body?.hook_line || '').trim();
+    const problem = String(req.body?.problem || '').trim();
+    const resultText = String(req.body?.result_text || '').trim();
+
+    let script = '';
+    let hooks: string[] = [];
+    let source: 'gemini' | 'template' = 'template';
+
+    if (isGeminiConfigured()) {
+      try {
+        const aiResult = await generateUgcScriptWithGemini({
+          product,
+          audience,
+          category,
+          language,
+          hookLine,
+        });
+        script = aiResult.script;
+        hooks = aiResult.hooks;
+        source = 'gemini';
+      } catch {
+        // Fall back to deterministic UGC template if upstream Gemini call fails
+      }
+    }
+
+    if (!script) {
+      const fallback = buildDeterministicUgcScript({
+        product,
+        audience,
+        category,
+        problem,
+        resultText,
+        hookLine,
+        language,
+      });
+      script = fallback.script;
+      hooks = fallback.hooks;
+    }
+
+    return res.json(
+      okResponse({
+        script,
+        hooks,
+        word_count: countWords(script),
+        estimated_sec: estimateUgcDurationSec(script, 1.03),
+        source,
+      })
+    );
   });
 
   router.post('/api/v1/tts/preview', async (req, res) => {
@@ -654,6 +738,21 @@ export function createApiRouter(): Router {
     const taskId = crypto.randomUUID();
     const now = new Date().toISOString();
     const dealMatch = req.body?.deal as DealMetadata | undefined;
+    const rawUgc = req.body?.ugc_creator as UgcCreatorConfig | undefined;
+    const ugcCreator: UgcCreatorConfig | undefined =
+      rawUgc && typeof rawUgc === 'object' && typeof rawUgc.portrait_url === 'string' && rawUgc.portrait_url.trim()
+        ? {
+            creator_id: String(rawUgc.creator_id || 'ananya'),
+            creator_name: String(rawUgc.creator_name || 'Ananya Sharma'),
+            portrait_url: String(rawUgc.portrait_url),
+            cutaway_urls: Array.isArray(rawUgc.cutaway_urls)
+              ? rawUgc.cutaway_urls.map((u) => String(u)).filter(Boolean).slice(0, 3)
+              : [],
+            product_name: String(rawUgc.product_name || mergedParams.video_subject),
+            category: String(rawUgc.category || 'skincare'),
+            hook_line: String(rawUgc.hook_line || ''),
+          }
+        : undefined;
 
     const record: VideoTaskRecord = {
       task_id: taskId,
@@ -677,6 +776,7 @@ export function createApiRouter(): Router {
       videos: [],
       social_metadata: buildDeterministicSocialMetadata(mergedParams.video_subject, 'youtube'),
       deal: dealMatch,
+      ugc_creator: ugcCreator,
     };
 
     tasksMap.set(taskId, record);

@@ -526,5 +526,93 @@
       "headerText": "18-PIECE KITCHEN SET ₹599",
       "hookBadge": "56% OFF AIRTIGHT"
     }
+  },
+  {
+    "asin": "B08F9LHNF8",
+    "title": "Minimalist 10% Vitamin C Face Serum for Glowing Skin (30ml)",
+    "category": "Beauty & Skincare",
+    "mrp": 699,
+    "price": 569,
+    "discount": 19,
+    "savings": 130,
+    "rating": 4.3,
+    "reviews": 38900,
+    "affiliate_url": "https://www.amazon.in/dp/B08F9LHNF8?tag=dammaiprasad-21",
+    "default_lang": "hi",
+    "default_voice": "hi-IN-SwaraNeural-Female",
+    "bgm": "output001.mp3",
+    "theme": {
+      "bgHex": "#3b1728",
+      "headerHex": "#e11d48",
+      "accentHex": "#fda4af",
+      "headerText": "DAILY GLOW VITAMIN C",
+      "hookBadge": "DERM FAVORITE SERUM"
+    }
+  },
+  {
+    "asin": "B09B2R8M3V",
+    "title": "Dot & Key Barrier Repair Hydrating Ceramide Face Moisturizer",
+    "category": "Beauty & Skincare",
+    "mrp": 495,
+    "price": 369,
+    "discount": 25,
+    "savings": 126,
+    "rating": 4.4,
+    "reviews": 22400,
+    "affiliate_url": "https://www.amazon.in/dp/B09B2R8M3V?tag=dammaiprasad-21",
+    "default_lang": "en",
+    "default_voice": "en-IN-NeerjaNeural-Female",
+    "bgm": "output002.mp3",
+    "theme": {
+      "bgHex": "#1e293b",
+      "headerHex": "#0ea5e9",
+      "accentHex": "#7dd3fc",
+      "headerText": "BARRIER REPAIR DEAL",
+      "hookBadge": "25% OFF SKINCARE"
+    }
+  },
+  {
+    "asin": "B091D6Y7C9",
+    "title": "Plum 10% Niacinamide & Rice Water Brightening Face Serum",
+    "category": "Beauty & Skincare",
+    "mrp": 649,
+    "price": 489,
+    "discount": 25,
+    "savings": 160,
+    "rating": 4.3,
+    "reviews": 31200,
+    "affiliate_url": "https://www.amazon.in/dp/B091D6Y7C9?tag=dammaiprasad-21",
+    "default_lang": "hi",
+    "default_voice": "hi-IN-SwaraNeural-Female",
+    "bgm": "output003.mp3",
+    "theme": {
+      "bgHex": "#2e1065",
+      "headerHex": "#9333ea",
+      "accentHex": "#d8b4fe",
+      "headerText": "CLEAR PORE GLOW SERUM",
+      "hookBadge": "25% OFF BEAUTY FIND"
+    }
+  },
+  {
+    "asin": "B07N4G8K5R",
+    "title": "Lakme Sun Expert SPF 50 PA+++ Ultra Matte Tinted Sunscreen",
+    "category": "Beauty & Skincare",
+    "mrp": 549,
+    "price": 379,
+    "discount": 31,
+    "savings": 170,
+    "rating": 4.2,
+    "reviews": 46500,
+    "affiliate_url": "https://www.amazon.in/dp/B07N4G8K5R?tag=dammaiprasad-21",
+    "default_lang": "en",
+    "default_voice": "en-IN-NeerjaNeural-Female",
+    "bgm": "output004.mp3",
+    "theme": {
+      "bgHex": "#431407",
+      "headerHex": "#ea580c",
+      "accentHex": "#fdba74",
+      "headerText": "ZERO WHITE CAST SPF 50",
+      "hookBadge": "31% OFF SUNSCREEN"
+    }
   }
 ]

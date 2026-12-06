@@ -1,4 +1,4 @@
-import { GoogleGenAI } from '@google/genai';
+import { GoogleGenAI, Type } from '@google/genai';
 
 export const GEMINI_TEXT_MODEL = 'gemini-4-hydrogen';
 export const GEMINI_TTS_FLAGSHIP_MODEL = 'gemini-3.8-flash-tts';
@@ -237,4 +237,69 @@ export async function generateSpeechWithGemini(options: {
     model,
     voice,
   };
+}
+
+export async function generateUgcScriptWithGemini(options: {
+  product: string;
+  audience: string;
+  category: string;
+  language: 'en' | 'hinglish' | 'hi';
+  hookLine?: string;
+}): Promise<{ script: string; hooks: string[] }> {
+  const ai = getTextAi();
+  const langRule =
+    options.language === 'hi'
+      ? 'Write naturally in spoken Hindi (Devanagari script) as a young Indian woman talking to her friend.'
+      : options.language === 'hinglish'
+        ? 'Write naturally in spoken Indian Hinglish (conversational Hindi+English in Latin script) as a young Indian woman chatting with her friend.'
+        : 'Write naturally in casual Indian English with contractions, zero ad-speak, as a young Indian woman telling a friend about a product she actually tried.';
+
+  const prompt = [
+    `Write a 20-second UGC video script for "${options.product}" (category: ${options.category}) aimed at ${options.audience || 'Indian shoppers'}.`,
+    'Structure: hook in the first 2 seconds, the real problem, what I tried, the honest result, and a soft call to action mentioning bharatbazaro.com.',
+    'STRICT RULE: Maximum 55 words total. No hashtags, no stage directions, no markdown, no speaker labels.',
+    options.hookLine ? `Use this opening hook or closely match its punch: "${options.hookLine}"` : '',
+    'Also provide 3 distinct, scroll-stopping 2-second opening hooks to choose from.',
+    langRule,
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  const response = await ai.models.generateContent({
+    model: GEMINI_TEXT_MODEL,
+    contents: prompt,
+    config: {
+      responseMimeType: 'application/json',
+      responseSchema: {
+        type: Type.OBJECT,
+        properties: {
+          script: {
+            type: Type.STRING,
+            description: 'The complete spoken UGC narration script (max 55 words).',
+          },
+          hooks: {
+            type: Type.ARRAY,
+            items: { type: Type.STRING },
+            description: 'Exactly 3 short 2-second opening hooks.',
+          },
+        },
+        required: ['script', 'hooks'],
+      },
+    },
+  });
+
+  const parsed = JSON.parse((response.text || '{}').trim()) as {
+    script?: string;
+    hooks?: string[];
+  };
+  const script = String(parsed.script || '').trim();
+  const hooks = Array.isArray(parsed.hooks)
+    ? parsed.hooks.map((h) => String(h).trim()).filter(Boolean).slice(0, 3)
+    : [];
+
+  if (!script || hooks.length === 0) {
+    throw new Error('Gemini returned an incomplete UGC script payload.');
+  }
+
+  return { script, hooks };
 }

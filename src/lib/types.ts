@@ -138,6 +138,16 @@ export interface RenderedAsinRecord {
   video_file: string;
 }
 
+export interface UgcCreatorConfig {
+  creator_id: string;
+  creator_name: string;
+  portrait_url: string;
+  cutaway_urls: string[];
+  product_name: string;
+  category: string;
+  hook_line: string;
+}
+
 export interface VideoTaskRecord {
   task_id: string;
   state: TaskStateCode;
@@ -164,6 +174,7 @@ export interface VideoTaskRecord {
     hashtags: string[];
   };
   deal?: DealMetadata;
+  ugc_creator?: UgcCreatorConfig;
   failed_stage?: string;
   error?: string;
 }

@@ -116,6 +116,24 @@ function playSynthesizedTransitionSfx(ctx: AudioContext, destination: AudioNode,
   }
 }
 
+function drawCoverImage(
+  ctx: CanvasRenderingContext2D,
+  img: HTMLImageElement,
+  width: number,
+  height: number,
+  anchorYRatio = 0.25
+) {
+  const iw = img.naturalWidth || img.width;
+  const ih = img.naturalHeight || img.height;
+  if (!iw || !ih) return;
+  const scale = Math.max(width / iw, height / ih);
+  const drawW = iw * scale;
+  const drawH = ih * scale;
+  const dx = (width - drawW) / 2;
+  const dy = (height - drawH) * anchorYRatio;
+  ctx.drawImage(img, dx, dy, drawW, drawH);
+}
+
 export function VideoPreviewModal({ task, onClose, onTaskUpdated }: VideoPreviewModalProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const bgmAudioRef = useRef<HTMLAudioElement | null>(null);
@@ -123,6 +141,9 @@ export function VideoPreviewModal({ task, onClose, onTaskUpdated }: VideoPreview
   const rafRef = useRef<number | null>(null);
   const lastFrameRef = useRef<number>(0);
   const lastSceneIdxRef = useRef<number>(-1);
+  const portraitImgRef = useRef<HTMLImageElement | null>(null);
+  const cutawayImgsRef = useRef<HTMLImageElement[]>([]);
+  const [, setImageTick] = useState(0);
 
   // Web Audio mixer nodes (used for SFX, live audio visualizer, and .webm export)
   const audioCtxRef = useRef<AudioContext | null>(null);
@@ -149,6 +170,48 @@ export function VideoPreviewModal({ task, onClose, onTaskUpdated }: VideoPreview
     setExportNotice(null);
     lastSceneIdxRef.current = -1;
   }, [task?.task_id]);
+
+  // Preload locked Indian UGC creator portrait + product close-up cutaways
+  useEffect(() => {
+    portraitImgRef.current = null;
+    cutawayImgsRef.current = [];
+    const ugc = task?.ugc_creator;
+    if (!ugc) return;
+
+    let cancelled = false;
+    const loadImg = (src: string, onReady: (el: HTMLImageElement) => void) => {
+      const img = new Image();
+      if (!src.startsWith('data:')) {
+        img.crossOrigin = 'anonymous';
+      }
+      img.onload = () => {
+        if (!cancelled) {
+          onReady(img);
+          setImageTick((n) => n + 1);
+        }
+      };
+      img.src = src;
+    };
+
+    if (ugc.portrait_url) {
+      loadImg(ugc.portrait_url, (img) => {
+        portraitImgRef.current = img;
+      });
+    }
+    if (Array.isArray(ugc.cutaway_urls)) {
+      const loaded: HTMLImageElement[] = [];
+      ugc.cutaway_urls.forEach((url, idx) => {
+        loadImg(url, (img) => {
+          loaded[idx] = img;
+          cutawayImgsRef.current = loaded.filter(Boolean);
+        });
+      });
+    }
+
+    return () => {
+      cancelled = true;
+    };
+  }, [task?.task_id, task?.ugc_creator]);
 
   // Cleanup Web Audio / MediaRecorder on unmount or close
   useEffect(() => {
@@ -438,8 +501,63 @@ export function VideoPreviewModal({ task, onClose, onTaskUpdated }: VideoPreview
       ctx.restore();
     }
 
-    // Foreground Scene Content (BharatBazaro Deal Card or Cinematic Scene Card)
-    if (task.deal) {
+    // Foreground Scene Content (UGC Creator Reel, BharatBazaro Deal Card, or Cinematic Scene Card)
+    if (task.ugc_creator && portraitImgRef.current) {
+      const ugc = task.ugc_creator;
+      const cutaways = cutawayImgsRef.current;
+      // Show locked creator face on hook (scene 1) and closing CTA (last scene),
+      // and splice close-up product cutaways into middle scenes when available
+      const isCutawayScene =
+        cutaways.length > 0 &&
+        scenes.length >= 3 &&
+        scene.index > 1 &&
+        scene.index < scenes.length &&
+        scene.index % 2 === 0;
+      const activeImg = isCutawayScene
+        ? cutaways[(Math.floor(scene.index / 2) - 1) % cutaways.length]
+        : portraitImgRef.current;
+
+      // Subtle authentic handheld phone micro-motion + slow push-in
+      const swayX = Math.sin(currentTime * 1.65) * 3.2;
+      const swayY = Math.cos(currentTime * 1.2) * 2.4;
+      const pushScale = isCutawayScene ? 1.03 + sceneProgress * 0.08 : 1.02 + sceneProgress * 0.06;
+
+      ctx.save();
+      ctx.translate(width / 2 + swayX, height / 2 + swayY);
+      ctx.scale(pushScale, pushScale);
+      ctx.translate(-width / 2, -height / 2);
+      drawCoverImage(ctx, activeImg, width, height, isCutawayScene ? 0.5 : 0.22);
+      ctx.restore();
+
+      // Measured contrast scrim for crisp caption & top overlay legibility
+      const topScrim = ctx.createLinearGradient(0, 0, 0, height * 0.25);
+      topScrim.addColorStop(0, 'rgba(0,0,0,0.52)');
+      topScrim.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = topScrim;
+      ctx.fillRect(0, 0, width, height * 0.25);
+
+      const bottomScrim = ctx.createLinearGradient(0, height * 0.55, 0, height);
+      bottomScrim.addColorStop(0, 'rgba(0,0,0,0)');
+      bottomScrim.addColorStop(1, 'rgba(0,0,0,0.78)');
+      ctx.fillStyle = bottomScrim;
+      ctx.fillRect(0, height * 0.55, width, height * 0.45);
+
+      // Subtle creator identity / cutaway callout top-left
+      ctx.save();
+      ctx.fillStyle = 'rgba(10, 14, 24, 0.65)';
+      ctx.beginPath();
+      ctx.roundRect(12, 16, Math.min(width - 150, 178), 34, 10);
+      ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 11px sans-serif';
+      ctx.textAlign = 'left';
+      ctx.fillText(isCutawayScene ? 'Product Close-Up' : ugc.creator_name, 22, 31);
+      ctx.fillStyle = 'rgba(255,255,255,0.78)';
+      ctx.font = '10px sans-serif';
+      const subLabel = isCutawayScene ? ugc.product_name : `${ugc.category.toUpperCase()} · UGC Review`;
+      ctx.fillText(subLabel.slice(0, 26), 22, 44);
+      ctx.restore();
+    } else if (task.deal) {
       const d = task.deal;
       ctx.fillStyle = d.theme.headerHex;
       ctx.fillRect(0, 0, width, 46);
@@ -923,9 +1041,9 @@ export function VideoPreviewModal({ task, onClose, onTaskUpdated }: VideoPreview
             </div>
           </div>
 
-          <div className="flex flex-col gap-3.5">
+          <div className="flex min-w-0 flex-col gap-3.5">
             <div className="flex flex-wrap items-center gap-2 rounded-lg border border-[#e5e7eb] bg-[#fafafa] px-3.5 py-2.5 text-xs text-[#374151]">
-              <Sparkles className="h-4 w-4 text-[#ff4b4b]" />
+              <Sparkles className="h-4 w-4 shrink-0 text-[#ff4b4b]" />
               <span>
                 FX: <strong>{(task.params.visual_fx_preset || 'cinematic').replace('_', ' ')}</strong> · Transition:{' '}
                 <strong>{task.params.video_transition_mode}</strong> · Subtitles:{' '}
@@ -936,7 +1054,7 @@ export function VideoPreviewModal({ task, onClose, onTaskUpdated }: VideoPreview
             {(task.tts_notice || voiceError) && (
               <div className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 p-2.5 text-xs text-amber-800">
                 <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-                <span>{voiceError || task.tts_notice}</span>
+                <span className="min-w-0 break-words">{voiceError || task.tts_notice}</span>
               </div>
             )}
 
