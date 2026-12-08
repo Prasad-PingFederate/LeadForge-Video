@@ -364,5 +364,50 @@
     "video_engine": "Direct AI Video (gemini-omni-1.2-flash 8s 720p)",
     "product_source": "Bing Verified Product Photo",
     "api_notes": "vinthony/SadTalker: The current space is in the invalid state: BUILD_ERROR. Please contact the owner to fix this.; HF Lightricks/LTX-Video: ; Spent $0.56 (Monthly: $6.16/$9.67 ≈ ₹574/₹900)"
+  },
+  "B08R68L3S7": {
+    "rendered_at_epoch": 1796699408,
+    "rendered_at_iso": "2026-12-08T03:10:08Z",
+    "title": "Wipro Garnet 9W Smart LED Bulb with WiFi & Alexa Support",
+    "languages": [
+      "hi"
+    ],
+    "video_file": "bharatbazaro_B08R68L3S7_hi.mp4",
+    "video_files": [
+      "bharatbazaro_B08R68L3S7_hi.mp4"
+    ],
+    "video_engine": "Direct AI Video (gemini-omni-1.2-flash 8s 720p)",
+    "product_source": "Bing Verified Product Photo",
+    "api_notes": "vinthony/SadTalker: The current space is in the invalid state: BUILD_ERROR. Please contact the owner to fix this.; HF Lightricks/LTX-Video: ; Spent $0.56 (Monthly: $6.72/$9.67 ≈ ₹626/₹900)"
+  },
+  "B09V3KXJPB": {
+    "rendered_at_epoch": 1796699492,
+    "rendered_at_iso": "2026-12-08T03:11:32Z",
+    "title": "TP-Link Archer C6 Gigabit MU-MIMO Dual Band WiFi Router",
+    "languages": [
+      "hi"
+    ],
+    "video_file": "bharatbazaro_B09V3KXJPB_hi.mp4",
+    "video_files": [
+      "bharatbazaro_B09V3KXJPB_hi.mp4"
+    ],
+    "video_engine": "Direct AI Video (gemini-omni-1.2-flash 8s 720p)",
+    "product_source": "Pollinations Open-Source FLUX",
+    "api_notes": "vinthony/SadTalker: The current space is in the invalid state: BUILD_ERROR. Please contact the owner to fix this.; HF Lightricks/LTX-Video: ; Spent $0.56 (Monthly: $7.28/$9.67 ≈ ₹678/₹900)"
+  },
+  "B08Y8J3P8K": {
+    "rendered_at_epoch": 1796699575,
+    "rendered_at_iso": "2026-12-08T03:12:55Z",
+    "title": "AGARO Cosmic Plus Sonic Electric Toothbrush with 5 Modes",
+    "languages": [
+      "en"
+    ],
+    "video_file": "bharatbazaro_B08Y8J3P8K_en.mp4",
+    "video_files": [
+      "bharatbazaro_B08Y8J3P8K_en.mp4"
+    ],
+    "video_engine": "Direct AI Video (gemini-omni-1.2-flash 8s 720p)",
+    "product_source": "Pollinations Open-Source FLUX",
+    "api_notes": "vinthony/SadTalker: The current space is in the invalid state: BUILD_ERROR. Please contact the owner to fix this.; HF Lightricks/LTX-Video: ; Spent $0.56 (Monthly: $7.84/$9.67 ≈ ₹730/₹900)"
   }
 }

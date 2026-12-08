@@ -3,10 +3,10 @@
   "budget_inr": 900.0,
   "budget_usd": 9.67,
   "inr_per_usd": 93.1,
-  "spent_usd": 6.16,
-  "spent_inr": 573.5,
-  "videos_generated": 11,
-  "alert_80_sent": false,
+  "spent_usd": 7.84,
+  "spent_inr": 729.9,
+  "videos_generated": 14,
+  "alert_80_sent": true,
   "alert_cap_sent": false,
   "history": [
     {
@@ -92,6 +92,36 @@
     {
       "timestamp_utc": "2026-12-06T21:32:00Z",
       "asin": "B07PGL2ZSL",
+      "lang": "en",
+      "model": "gemini-omni-1.2-flash",
+      "duration_sec": 8,
+      "resolution": "720p",
+      "cost_usd": 0.56,
+      "cost_inr": 52.14
+    },
+    {
+      "timestamp_utc": "2026-12-08T03:10:04Z",
+      "asin": "B08R68L3S7",
+      "lang": "hi",
+      "model": "gemini-omni-1.2-flash",
+      "duration_sec": 8,
+      "resolution": "720p",
+      "cost_usd": 0.56,
+      "cost_inr": 52.14
+    },
+    {
+      "timestamp_utc": "2026-12-08T03:11:28Z",
+      "asin": "B09V3KXJPB",
+      "lang": "hi",
+      "model": "gemini-omni-1.2-flash",
+      "duration_sec": 8,
+      "resolution": "720p",
+      "cost_usd": 0.56,
+      "cost_inr": 52.14
+    },
+    {
+      "timestamp_utc": "2026-12-08T03:12:51Z",
+      "asin": "B08Y8J3P8K",
       "lang": "en",
       "model": "gemini-omni-1.2-flash",
       "duration_sec": 8,
