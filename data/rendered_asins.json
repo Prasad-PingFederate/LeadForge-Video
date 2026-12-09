@@ -409,5 +409,50 @@
     "video_engine": "Direct AI Video (gemini-omni-1.2-flash 8s 720p)",
     "product_source": "Pollinations Open-Source FLUX",
     "api_notes": "vinthony/SadTalker: The current space is in the invalid state: BUILD_ERROR. Please contact the owner to fix this.; HF Lightricks/LTX-Video: ; Spent $0.56 (Monthly: $7.84/$9.67 ≈ ₹730/₹900)"
+  },
+  "B07WHS7Q1F": {
+    "rendered_at_epoch": 1796775494,
+    "rendered_at_iso": "2026-12-09T00:18:14Z",
+    "title": "American Tourister Fizz Large 32L Casual Backpack",
+    "languages": [
+      "hi"
+    ],
+    "video_file": "bharatbazaro_B07WHS7Q1F_hi.mp4",
+    "video_files": [
+      "bharatbazaro_B07WHS7Q1F_hi.mp4"
+    ],
+    "video_engine": "Direct AI Video (gemini-omni-1.2-flash 8s 720p)",
+    "product_source": "Bing Verified Product Photo",
+    "api_notes": "vinthony/SadTalker: The current space is in the invalid state: BUILD_ERROR. Please contact the owner to fix this.; HF Lightricks/LTX-Video: ; Spent $0.56 (Monthly: $8.40/$9.67 ≈ ₹782/₹900)"
+  },
+  "B09J2M4D8P": {
+    "rendered_at_epoch": 1796775575,
+    "rendered_at_iso": "2026-12-09T00:19:35Z",
+    "title": "OnePlus Bullets Wireless Z2 Bluetooth Neckband 30H Battery",
+    "languages": [
+      "hi"
+    ],
+    "video_file": "bharatbazaro_B09J2M4D8P_hi.mp4",
+    "video_files": [
+      "bharatbazaro_B09J2M4D8P_hi.mp4"
+    ],
+    "video_engine": "Direct AI Video (gemini-omni-1.2-flash 8s 720p)",
+    "product_source": "Bing Verified Product Photo",
+    "api_notes": "vinthony/SadTalker: The current space is in the invalid state: BUILD_ERROR. Please contact the owner to fix this.; HF Lightricks/LTX-Video: ; Spent $0.56 (Monthly: $8.96/$9.67 ≈ ₹834/₹900)"
+  },
+  "B08D9N7B2L": {
+    "rendered_at_epoch": 1796775657,
+    "rendered_at_iso": "2026-12-09T00:20:57Z",
+    "title": "Prestige PIC 20 1600W Induction Cooktop with Indian Menu",
+    "languages": [
+      "en"
+    ],
+    "video_file": "bharatbazaro_B08D9N7B2L_en.mp4",
+    "video_files": [
+      "bharatbazaro_B08D9N7B2L_en.mp4"
+    ],
+    "video_engine": "Direct AI Video (gemini-omni-1.2-flash 8s 720p)",
+    "product_source": "Bing Verified Product Photo",
+    "api_notes": "vinthony/SadTalker: The current space is in the invalid state: BUILD_ERROR. Please contact the owner to fix this.; HF Lightricks/LTX-Video: ; Spent $0.56 (Monthly: $9.52/$9.67 ≈ ₹886/₹900)"
   }
 }
