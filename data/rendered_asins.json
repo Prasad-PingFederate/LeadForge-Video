@@ -454,5 +454,50 @@
     "video_engine": "Direct AI Video (gemini-omni-1.2-flash 8s 720p)",
     "product_source": "Bing Verified Product Photo",
     "api_notes": "vinthony/SadTalker: The current space is in the invalid state: BUILD_ERROR. Please contact the owner to fix this.; HF Lightricks/LTX-Video: ; Spent $0.56 (Monthly: $9.52/$9.67 ≈ ₹886/₹900)"
+  },
+  "B09M7C4W9K": {
+    "rendered_at_epoch": 1796876991,
+    "rendered_at_iso": "2026-12-10T04:29:51Z",
+    "title": "Portronics Konnect L 60W Fast Charging Braided Cable",
+    "languages": [
+      "hi"
+    ],
+    "video_file": "bharatbazaro_B09M7C4W9K_hi.mp4",
+    "video_files": [
+      "bharatbazaro_B09M7C4W9K_hi.mp4"
+    ],
+    "video_engine": "Clean Studio Motion Fallback (Direct AI Video unavailable)",
+    "product_source": "Styled Product Card",
+    "api_notes": "vinthony/SadTalker: The current space is in the invalid state: BUILD_ERROR. Please contact the owner to fix this.; HF Lightricks/LTX-Video: ; Hard budget cap reached: spent $9.52 (₹886) + next $0.56 (₹52) > limit $9.67 (₹900)"
+  },
+  "B07N4M94X4": {
+    "rendered_at_epoch": 1796877067,
+    "rendered_at_iso": "2026-12-10T04:31:07Z",
+    "title": "JBL Go 3 Portable Waterproof Bluetooth Speaker",
+    "languages": [
+      "hi"
+    ],
+    "video_file": "bharatbazaro_B07N4M94X4_hi.mp4",
+    "video_files": [
+      "bharatbazaro_B07N4M94X4_hi.mp4"
+    ],
+    "video_engine": "Clean Studio Motion Fallback (Direct AI Video unavailable)",
+    "product_source": "Styled Product Card",
+    "api_notes": "vinthony/SadTalker: The current space is in the invalid state: BUILD_ERROR. Please contact the owner to fix this.; HF Lightricks/LTX-Video: ; Hard budget cap reached: spent $9.52 (₹886) + next $0.56 (₹52) > limit $9.67 (₹900)"
+  },
+  "B08T6J2K9R": {
+    "rendered_at_epoch": 1796877149,
+    "rendered_at_iso": "2026-12-10T04:32:29Z",
+    "title": "Boldfit Yoga Mat 6mm Extra Thick Anti-Slip with Cover Bag",
+    "languages": [
+      "en"
+    ],
+    "video_file": "bharatbazaro_B08T6J2K9R_en.mp4",
+    "video_files": [
+      "bharatbazaro_B08T6J2K9R_en.mp4"
+    ],
+    "video_engine": "Clean Studio Motion Fallback (Direct AI Video unavailable)",
+    "product_source": "Styled Product Card",
+    "api_notes": "vinthony/SadTalker: The current space is in the invalid state: BUILD_ERROR. Please contact the owner to fix this.; HF Lightricks/LTX-Video: ; Hard budget cap reached: spent $9.52 (₹886) + next $0.56 (₹52) > limit $9.67 (₹900)"
   }
 }

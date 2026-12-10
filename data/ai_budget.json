@@ -7,7 +7,7 @@
   "spent_inr": 886.31,
   "videos_generated": 17,
   "alert_80_sent": true,
-  "alert_cap_sent": false,
+  "alert_cap_sent": true,
   "history": [
     {
       "timestamp_utc": "2026-12-06T10:26:12Z",
