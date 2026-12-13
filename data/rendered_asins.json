@@ -93,10 +93,21 @@
     "video_file": "bharatbazaro_B0BN8H1L7L_hi.mp4"
   },
   "B091CR2FXY": {
-    "rendered_at_epoch": 1796482031,
-    "rendered_at_iso": "2026-12-05T14:47:11Z",
-    "title": "AGARO Regency Air Fryer 12L 1800W with 9 Preset Menus & Rotisserie",
-    "video_file": "bharatbazaro_B091CR2FXY_hi.mp4"
+    "rendered_at_epoch": 1797139362,
+    "rendered_at_iso": "2026-12-13T05:22:42Z",
+    "title": "AGARO Regency Air Fryer 12L 1800W",
+    "languages": [
+      "hi",
+      "en"
+    ],
+    "video_file": "bharatbazaro_B091CR2FXY_en.mp4",
+    "video_files": [
+      "bharatbazaro_B091CR2FXY_hi.mp4",
+      "bharatbazaro_B091CR2FXY_en.mp4"
+    ],
+    "video_engine": "Clean Studio Motion Fallback (Direct AI Video unavailable)",
+    "product_source": "Styled Product Card",
+    "api_notes": "vinthony/SadTalker: The current space is in the invalid state: BUILD_ERROR. Please contact the owner to fix this.; HF Lightricks/LTX-Video: ; Hard budget cap reached: spent $9.52 (₹886) + next $0.56 (₹52) > limit $9.67 (₹900)"
   },
   "B077S2W1G8": {
     "rendered_at_epoch": 1796482121,
