@@ -422,8 +422,8 @@
     "api_notes": "vinthony/SadTalker: The current space is in the invalid state: BUILD_ERROR. Please contact the owner to fix this.; HF Lightricks/LTX-Video: ; Hard budget cap reached: spent $9.52 (₹886) + next $0.56 (₹52) > limit $9.67 (₹900)"
   },
   "B07WHS7Q1F": {
-    "rendered_at_epoch": 1796775494,
-    "rendered_at_iso": "2026-12-09T00:18:14Z",
+    "rendered_at_epoch": 1797617982,
+    "rendered_at_iso": "2026-12-18T18:19:42Z",
     "title": "American Tourister Fizz Large 32L Casual Backpack",
     "languages": [
       "hi"
@@ -432,13 +432,13 @@
     "video_files": [
       "bharatbazaro_B07WHS7Q1F_hi.mp4"
     ],
-    "video_engine": "Direct AI Video (gemini-omni-1.2-flash 8s 720p)",
+    "video_engine": "Clean Studio Motion Fallback (Direct AI Video unavailable)",
     "product_source": "Bing Verified Product Photo",
-    "api_notes": "vinthony/SadTalker: The current space is in the invalid state: BUILD_ERROR. Please contact the owner to fix this.; HF Lightricks/LTX-Video: ; Spent $0.56 (Monthly: $8.40/$9.67 ≈ ₹782/₹900)"
+    "api_notes": "vinthony/SadTalker: The current space is in the invalid state: BUILD_ERROR. Please contact the owner to fix this.; HF Lightricks/LTX-Video: ; Hard budget cap reached: spent $9.52 (₹886) + next $0.56 (₹52) > limit $9.67 (₹900)"
   },
   "B09J2M4D8P": {
-    "rendered_at_epoch": 1796775575,
-    "rendered_at_iso": "2026-12-09T00:19:35Z",
+    "rendered_at_epoch": 1797618022,
+    "rendered_at_iso": "2026-12-18T18:20:22Z",
     "title": "OnePlus Bullets Wireless Z2 Bluetooth Neckband 30H Battery",
     "languages": [
       "hi"
@@ -447,13 +447,13 @@
     "video_files": [
       "bharatbazaro_B09J2M4D8P_hi.mp4"
     ],
-    "video_engine": "Direct AI Video (gemini-omni-1.2-flash 8s 720p)",
+    "video_engine": "Clean Studio Motion Fallback (Direct AI Video unavailable)",
     "product_source": "Bing Verified Product Photo",
-    "api_notes": "vinthony/SadTalker: The current space is in the invalid state: BUILD_ERROR. Please contact the owner to fix this.; HF Lightricks/LTX-Video: ; Spent $0.56 (Monthly: $8.96/$9.67 ≈ ₹834/₹900)"
+    "api_notes": "vinthony/SadTalker: The current space is in the invalid state: BUILD_ERROR. Please contact the owner to fix this.; HF Lightricks/LTX-Video: ; Hard budget cap reached: spent $9.52 (₹886) + next $0.56 (₹52) > limit $9.67 (₹900)"
   },
   "B08D9N7B2L": {
-    "rendered_at_epoch": 1796775657,
-    "rendered_at_iso": "2026-12-09T00:20:57Z",
+    "rendered_at_epoch": 1797618067,
+    "rendered_at_iso": "2026-12-18T18:21:07Z",
     "title": "Prestige PIC 20 1600W Induction Cooktop with Indian Menu",
     "languages": [
       "en"
@@ -462,9 +462,9 @@
     "video_files": [
       "bharatbazaro_B08D9N7B2L_en.mp4"
     ],
-    "video_engine": "Direct AI Video (gemini-omni-1.2-flash 8s 720p)",
+    "video_engine": "Clean Studio Motion Fallback (Direct AI Video unavailable)",
     "product_source": "Bing Verified Product Photo",
-    "api_notes": "vinthony/SadTalker: The current space is in the invalid state: BUILD_ERROR. Please contact the owner to fix this.; HF Lightricks/LTX-Video: ; Spent $0.56 (Monthly: $9.52/$9.67 ≈ ₹886/₹900)"
+    "api_notes": "vinthony/SadTalker: The current space is in the invalid state: BUILD_ERROR. Please contact the owner to fix this.; HF Lightricks/LTX-Video: ; Hard budget cap reached: spent $9.52 (₹886) + next $0.56 (₹52) > limit $9.67 (₹900)"
   },
   "B09M7C4W9K": {
     "rendered_at_epoch": 1796876991,
