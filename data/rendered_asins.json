@@ -93,20 +93,18 @@
     "video_file": "bharatbazaro_B0BN8H1L7L_hi.mp4"
   },
   "B091CR2FXY": {
-    "rendered_at_epoch": 1797139362,
-    "rendered_at_iso": "2026-12-13T05:22:42Z",
+    "rendered_at_epoch": 1797789289,
+    "rendered_at_iso": "2026-12-20T17:54:49Z",
     "title": "AGARO Regency Air Fryer 12L 1800W",
     "languages": [
-      "hi",
-      "en"
+      "hi"
     ],
-    "video_file": "bharatbazaro_B091CR2FXY_en.mp4",
+    "video_file": "bharatbazaro_B091CR2FXY_hi.mp4",
     "video_files": [
-      "bharatbazaro_B091CR2FXY_hi.mp4",
-      "bharatbazaro_B091CR2FXY_en.mp4"
+      "bharatbazaro_B091CR2FXY_hi.mp4"
     ],
     "video_engine": "Clean Studio Motion Fallback (Direct AI Video unavailable)",
-    "product_source": "Styled Product Card",
+    "product_source": "Bing Verified Product Photo",
     "api_notes": "vinthony/SadTalker: The current space is in the invalid state: BUILD_ERROR. Please contact the owner to fix this.; HF Lightricks/LTX-Video: ; Hard budget cap reached: spent $9.52 (₹886) + next $0.56 (₹52) > limit $9.67 (₹900)"
   },
   "B077S2W1G8": {
@@ -512,8 +510,8 @@
     "api_notes": "vinthony/SadTalker: The current space is in the invalid state: BUILD_ERROR. Please contact the owner to fix this.; HF Lightricks/LTX-Video: ; Hard budget cap reached: spent $9.52 (₹886) + next $0.56 (₹52) > limit $9.67 (₹900)"
   },
   "B09Q8R6T2M": {
-    "rendered_at_epoch": 1796971632,
-    "rendered_at_iso": "2026-12-11T06:47:12Z",
+    "rendered_at_epoch": 1797789324,
+    "rendered_at_iso": "2026-12-20T17:55:24Z",
     "title": "Dyazo Water Resistant 15.6 Inch Laptop Sleeve Case",
     "languages": [
       "hi"
@@ -527,15 +525,15 @@
     "api_notes": "vinthony/SadTalker: The current space is in the invalid state: BUILD_ERROR. Please contact the owner to fix this.; HF Lightricks/LTX-Video: ; Hard budget cap reached: spent $9.52 (₹886) + next $0.56 (₹52) > limit $9.67 (₹900)"
   },
   "B08K3W5X1N": {
-    "rendered_at_epoch": 1796971710,
-    "rendered_at_iso": "2026-12-11T06:48:30Z",
+    "rendered_at_epoch": 1797789360,
+    "rendered_at_iso": "2026-12-20T17:56:00Z",
     "title": "Cello Checkers Airtight Kitchen Storage Container Set (18 Pcs)",
     "languages": [
-      "hi"
+      "en"
     ],
-    "video_file": "bharatbazaro_B08K3W5X1N_hi.mp4",
+    "video_file": "bharatbazaro_B08K3W5X1N_en.mp4",
     "video_files": [
-      "bharatbazaro_B08K3W5X1N_hi.mp4"
+      "bharatbazaro_B08K3W5X1N_en.mp4"
     ],
     "video_engine": "Clean Studio Motion Fallback (Direct AI Video unavailable)",
     "product_source": "Bing Verified Product Photo",
