@@ -1,7 +1,7 @@
 {
   "B09W2GFM7Y": {
-    "rendered_at_epoch": 1797222798,
-    "rendered_at_iso": "2026-12-14T04:33:18Z",
+    "rendered_at_epoch": 1797889742,
+    "rendered_at_iso": "2026-12-21T21:49:02Z",
     "title": "Pigeon 1.8 Litre Stainless Steel Electric Kettle",
     "languages": [
       "hi"
@@ -11,7 +11,7 @@
       "bharatbazaro_B09W2GFM7Y_hi.mp4"
     ],
     "video_engine": "Clean Studio Motion Fallback (Direct AI Video unavailable)",
-    "product_source": "Bing Verified Product Photo",
+    "product_source": "Pollinations Open-Source FLUX",
     "api_notes": "vinthony/SadTalker: The current space is in the invalid state: BUILD_ERROR. Please contact the owner to fix this.; HF Lightricks/LTX-Video: ; Hard budget cap reached: spent $9.52 (₹886) + next $0.56 (₹52) > limit $9.67 (₹900)"
   },
   "B0BC8P3X64": {
@@ -210,8 +210,8 @@
     "video_file": "bharatbazaro_B0BF54979C_hi.mp4"
   },
   "B08F9G3Y8D": {
-    "rendered_at_epoch": 1797222831,
-    "rendered_at_iso": "2026-12-14T04:33:51Z",
+    "rendered_at_epoch": 1797889772,
+    "rendered_at_iso": "2026-12-21T21:49:32Z",
     "title": "Philips All-in-One Multi Grooming Kit 9-in-1",
     "languages": [
       "hi"
@@ -221,12 +221,12 @@
       "bharatbazaro_B08F9G3Y8D_hi.mp4"
     ],
     "video_engine": "Clean Studio Motion Fallback (Direct AI Video unavailable)",
-    "product_source": "Bing Verified Product Photo",
+    "product_source": "Styled Product Card",
     "api_notes": "vinthony/SadTalker: The current space is in the invalid state: BUILD_ERROR. Please contact the owner to fix this.; HF Lightricks/LTX-Video: ; Hard budget cap reached: spent $9.52 (₹886) + next $0.56 (₹52) > limit $9.67 (₹900)"
   },
   "B09VDN3T3D": {
-    "rendered_at_epoch": 1797222866,
-    "rendered_at_iso": "2026-12-14T04:34:26Z",
+    "rendered_at_epoch": 1797889808,
+    "rendered_at_iso": "2026-12-21T21:50:08Z",
     "title": "Portronics Power Bank 10000mAh 22.5W Fast Charging",
     "languages": [
       "en"
@@ -236,7 +236,7 @@
       "bharatbazaro_B09VDN3T3D_en.mp4"
     ],
     "video_engine": "Clean Studio Motion Fallback (Direct AI Video unavailable)",
-    "product_source": "Bing Verified Product Photo",
+    "product_source": "Pollinations Open-Source FLUX",
     "api_notes": "vinthony/SadTalker: The current space is in the invalid state: BUILD_ERROR. Please contact the owner to fix this.; HF Lightricks/LTX-Video: ; Hard budget cap reached: spent $9.52 (₹886) + next $0.56 (₹52) > limit $9.67 (₹900)"
   },
   "B002MPPTB8": {
