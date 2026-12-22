@@ -240,8 +240,8 @@
     "api_notes": "vinthony/SadTalker: The current space is in the invalid state: BUILD_ERROR. Please contact the owner to fix this.; HF Lightricks/LTX-Video: ; Hard budget cap reached: spent $9.52 (₹886) + next $0.56 (₹52) > limit $9.67 (₹900)"
   },
   "B002MPPTB8": {
-    "rendered_at_epoch": 1797332311,
-    "rendered_at_iso": "2026-12-15T10:58:31Z",
+    "rendered_at_epoch": 1797969666,
+    "rendered_at_iso": "2026-12-22T20:01:06Z",
     "title": "Hawkins Futura Hard Anodised Pressure Cooker 3L",
     "languages": [
       "hi"
@@ -251,12 +251,12 @@
       "bharatbazaro_B002MPPTB8_hi.mp4"
     ],
     "video_engine": "Clean Studio Motion Fallback (Direct AI Video unavailable)",
-    "product_source": "Bing Verified Product Photo",
+    "product_source": "Pollinations Open-Source FLUX",
     "api_notes": "vinthony/SadTalker: The current space is in the invalid state: BUILD_ERROR. Please contact the owner to fix this.; HF Lightricks/LTX-Video: ; Hard budget cap reached: spent $9.52 (₹886) + next $0.56 (₹52) > limit $9.67 (₹900)"
   },
   "B09NVPSCQT": {
-    "rendered_at_epoch": 1797332345,
-    "rendered_at_iso": "2026-12-15T10:59:05Z",
+    "rendered_at_epoch": 1797969706,
+    "rendered_at_iso": "2026-12-22T20:01:46Z",
     "title": "Noise Buds VS102 Wireless Earbuds 50H Playtime",
     "languages": [
       "hi"
@@ -270,8 +270,8 @@
     "api_notes": "vinthony/SadTalker: The current space is in the invalid state: BUILD_ERROR. Please contact the owner to fix this.; HF Lightricks/LTX-Video: ; Hard budget cap reached: spent $9.52 (₹886) + next $0.56 (₹52) > limit $9.67 (₹900)"
   },
   "B0C7QS9M3W": {
-    "rendered_at_epoch": 1797332378,
-    "rendered_at_iso": "2026-12-15T10:59:38Z",
+    "rendered_at_epoch": 1797969754,
+    "rendered_at_iso": "2026-12-22T20:02:34Z",
     "title": "boAt Airdopes 141 ANC TWS Earbuds 42H Playback",
     "languages": [
       "en"
@@ -281,7 +281,7 @@
       "bharatbazaro_B0C7QS9M3W_en.mp4"
     ],
     "video_engine": "Clean Studio Motion Fallback (Direct AI Video unavailable)",
-    "product_source": "Styled Product Card",
+    "product_source": "Pollinations Open-Source FLUX",
     "api_notes": "vinthony/SadTalker: The current space is in the invalid state: BUILD_ERROR. Please contact the owner to fix this.; HF Lightricks/LTX-Video: ; Hard budget cap reached: spent $9.52 (₹886) + next $0.56 (₹52) > limit $9.67 (₹900)"
   },
   "B0B5LVS732": {
