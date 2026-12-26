@@ -420,8 +420,8 @@
     "api_notes": "vinthony/SadTalker: The current space is in the invalid state: BUILD_ERROR. Please contact the owner to fix this.; HF Lightricks/LTX-Video: ; Hard budget cap reached: spent $9.52 (₹886) + next $0.56 (₹52) > limit $9.67 (₹900)"
   },
   "B07WHS7Q1F": {
-    "rendered_at_epoch": 1797617982,
-    "rendered_at_iso": "2026-12-18T18:19:42Z",
+    "rendered_at_epoch": 1798309072,
+    "rendered_at_iso": "2026-12-26T18:17:52Z",
     "title": "American Tourister Fizz Large 32L Casual Backpack",
     "languages": [
       "hi"
@@ -435,8 +435,8 @@
     "api_notes": "vinthony/SadTalker: The current space is in the invalid state: BUILD_ERROR. Please contact the owner to fix this.; HF Lightricks/LTX-Video: ; Hard budget cap reached: spent $9.52 (₹886) + next $0.56 (₹52) > limit $9.67 (₹900)"
   },
   "B09J2M4D8P": {
-    "rendered_at_epoch": 1797618022,
-    "rendered_at_iso": "2026-12-18T18:20:22Z",
+    "rendered_at_epoch": 1798309110,
+    "rendered_at_iso": "2026-12-26T18:18:30Z",
     "title": "OnePlus Bullets Wireless Z2 Bluetooth Neckband 30H Battery",
     "languages": [
       "hi"
@@ -446,12 +446,12 @@
       "bharatbazaro_B09J2M4D8P_hi.mp4"
     ],
     "video_engine": "Clean Studio Motion Fallback (Direct AI Video unavailable)",
-    "product_source": "Bing Verified Product Photo",
+    "product_source": "Pollinations Open-Source FLUX",
     "api_notes": "vinthony/SadTalker: The current space is in the invalid state: BUILD_ERROR. Please contact the owner to fix this.; HF Lightricks/LTX-Video: ; Hard budget cap reached: spent $9.52 (₹886) + next $0.56 (₹52) > limit $9.67 (₹900)"
   },
   "B08D9N7B2L": {
-    "rendered_at_epoch": 1797618067,
-    "rendered_at_iso": "2026-12-18T18:21:07Z",
+    "rendered_at_epoch": 1798309146,
+    "rendered_at_iso": "2026-12-26T18:19:06Z",
     "title": "Prestige PIC 20 1600W Induction Cooktop with Indian Menu",
     "languages": [
       "en"
@@ -461,7 +461,7 @@
       "bharatbazaro_B08D9N7B2L_en.mp4"
     ],
     "video_engine": "Clean Studio Motion Fallback (Direct AI Video unavailable)",
-    "product_source": "Bing Verified Product Photo",
+    "product_source": "Styled Product Card",
     "api_notes": "vinthony/SadTalker: The current space is in the invalid state: BUILD_ERROR. Please contact the owner to fix this.; HF Lightricks/LTX-Video: ; Hard budget cap reached: spent $9.52 (₹886) + next $0.56 (₹52) > limit $9.67 (₹900)"
   },
   "B09M7C4W9K": {
