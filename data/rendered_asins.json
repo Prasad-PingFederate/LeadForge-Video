@@ -495,23 +495,23 @@
     "api_notes": "vinthony/SadTalker: The current space is in the invalid state: BUILD_ERROR. Please contact the owner to fix this.; HF Lightricks/LTX-Video: ; Hard budget cap reached: spent $9.52 (₹886) + next $0.56 (₹52) > limit $9.67 (₹900)"
   },
   "B08T6J2K9R": {
-    "rendered_at_epoch": 1797702618,
-    "rendered_at_iso": "2026-12-19T17:50:18Z",
+    "rendered_at_epoch": 1798468674,
+    "rendered_at_iso": "2026-12-28T14:37:54Z",
     "title": "Boldfit Yoga Mat 6mm Extra Thick Anti-Slip with Cover Bag",
     "languages": [
-      "en"
+      "hi"
     ],
-    "video_file": "bharatbazaro_B08T6J2K9R_en.mp4",
+    "video_file": "bharatbazaro_B08T6J2K9R_hi.mp4",
     "video_files": [
-      "bharatbazaro_B08T6J2K9R_en.mp4"
+      "bharatbazaro_B08T6J2K9R_hi.mp4"
     ],
     "video_engine": "Clean Studio Motion Fallback (Direct AI Video unavailable)",
-    "product_source": "Styled Product Card",
+    "product_source": "Pollinations Open-Source FLUX",
     "api_notes": "vinthony/SadTalker: The current space is in the invalid state: BUILD_ERROR. Please contact the owner to fix this.; HF Lightricks/LTX-Video: ; Hard budget cap reached: spent $9.52 (₹886) + next $0.56 (₹52) > limit $9.67 (₹900)"
   },
   "B09Q8R6T2M": {
-    "rendered_at_epoch": 1797789324,
-    "rendered_at_iso": "2026-12-20T17:55:24Z",
+    "rendered_at_epoch": 1798468711,
+    "rendered_at_iso": "2026-12-28T14:38:31Z",
     "title": "Dyazo Water Resistant 15.6 Inch Laptop Sleeve Case",
     "languages": [
       "hi"
@@ -521,12 +521,12 @@
       "bharatbazaro_B09Q8R6T2M_hi.mp4"
     ],
     "video_engine": "Clean Studio Motion Fallback (Direct AI Video unavailable)",
-    "product_source": "Bing Verified Product Photo",
+    "product_source": "Styled Product Card",
     "api_notes": "vinthony/SadTalker: The current space is in the invalid state: BUILD_ERROR. Please contact the owner to fix this.; HF Lightricks/LTX-Video: ; Hard budget cap reached: spent $9.52 (₹886) + next $0.56 (₹52) > limit $9.67 (₹900)"
   },
   "B08K3W5X1N": {
-    "rendered_at_epoch": 1797789360,
-    "rendered_at_iso": "2026-12-20T17:56:00Z",
+    "rendered_at_epoch": 1798468748,
+    "rendered_at_iso": "2026-12-28T14:39:08Z",
     "title": "Cello Checkers Airtight Kitchen Storage Container Set (18 Pcs)",
     "languages": [
       "en"
