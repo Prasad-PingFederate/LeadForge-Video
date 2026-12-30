@@ -540,23 +540,23 @@
     "api_notes": "vinthony/SadTalker: The current space is in the invalid state: BUILD_ERROR. Please contact the owner to fix this.; HF Lightricks/LTX-Video: ; Hard budget cap reached: spent $9.52 (₹886) + next $0.56 (₹52) > limit $9.67 (₹900)"
   },
   "B08F9LHNF8": {
-    "rendered_at_epoch": 1796971786,
-    "rendered_at_iso": "2026-12-11T06:49:46Z",
+    "rendered_at_epoch": 1798625786,
+    "rendered_at_iso": "2026-12-30T10:16:26Z",
     "title": "Minimalist 10% Vitamin C Face Serum for Glowing Skin (30ml)",
     "languages": [
-      "en"
+      "hi"
     ],
-    "video_file": "bharatbazaro_B08F9LHNF8_en.mp4",
+    "video_file": "bharatbazaro_B08F9LHNF8_hi.mp4",
     "video_files": [
-      "bharatbazaro_B08F9LHNF8_en.mp4"
+      "bharatbazaro_B08F9LHNF8_hi.mp4"
     ],
     "video_engine": "Clean Studio Motion Fallback (Direct AI Video unavailable)",
     "product_source": "Bing Verified Product Photo",
     "api_notes": "vinthony/SadTalker: The current space is in the invalid state: BUILD_ERROR. Please contact the owner to fix this.; HF Lightricks/LTX-Video: ; Hard budget cap reached: spent $9.52 (₹886) + next $0.56 (₹52) > limit $9.67 (₹900)"
   },
   "B09B2R8M3V": {
-    "rendered_at_epoch": 1797057813,
-    "rendered_at_iso": "2026-12-12T06:43:33Z",
+    "rendered_at_epoch": 1798625818,
+    "rendered_at_iso": "2026-12-30T10:16:58Z",
     "title": "Dot & Key Barrier Repair Hydrating Ceramide Face Moisturizer",
     "languages": [
       "hi"
@@ -566,19 +566,19 @@
       "bharatbazaro_B09B2R8M3V_hi.mp4"
     ],
     "video_engine": "Clean Studio Motion Fallback (Direct AI Video unavailable)",
-    "product_source": "Pollinations Open-Source FLUX",
+    "product_source": "Bing Verified Product Photo",
     "api_notes": "vinthony/SadTalker: The current space is in the invalid state: BUILD_ERROR. Please contact the owner to fix this.; HF Lightricks/LTX-Video: ; Hard budget cap reached: spent $9.52 (₹886) + next $0.56 (₹52) > limit $9.67 (₹900)"
   },
   "B091D6Y7C9": {
-    "rendered_at_epoch": 1797057853,
-    "rendered_at_iso": "2026-12-12T06:44:13Z",
+    "rendered_at_epoch": 1798625852,
+    "rendered_at_iso": "2026-12-30T10:17:32Z",
     "title": "Plum 10% Niacinamide & Rice Water Brightening Face Serum",
     "languages": [
-      "hi"
+      "en"
     ],
-    "video_file": "bharatbazaro_B091D6Y7C9_hi.mp4",
+    "video_file": "bharatbazaro_B091D6Y7C9_en.mp4",
     "video_files": [
-      "bharatbazaro_B091D6Y7C9_hi.mp4"
+      "bharatbazaro_B091D6Y7C9_en.mp4"
     ],
     "video_engine": "Clean Studio Motion Fallback (Direct AI Video unavailable)",
     "product_source": "Bing Verified Product Photo",
