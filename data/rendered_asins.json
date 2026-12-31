@@ -585,18 +585,20 @@
     "api_notes": "vinthony/SadTalker: The current space is in the invalid state: BUILD_ERROR. Please contact the owner to fix this.; HF Lightricks/LTX-Video: ; Hard budget cap reached: spent $9.52 (₹886) + next $0.56 (₹52) > limit $9.67 (₹900)"
   },
   "B07N4G8K5R": {
-    "rendered_at_epoch": 1797057891,
-    "rendered_at_iso": "2026-12-12T06:44:51Z",
+    "rendered_at_epoch": 1798691668,
+    "rendered_at_iso": "2026-12-31T04:34:28Z",
     "title": "Lakme Sun Expert SPF 50 PA+++ Ultra Matte Tinted Sunscreen",
     "languages": [
+      "hi",
       "en"
     ],
     "video_file": "bharatbazaro_B07N4G8K5R_en.mp4",
     "video_files": [
+      "bharatbazaro_B07N4G8K5R_hi.mp4",
       "bharatbazaro_B07N4G8K5R_en.mp4"
     ],
     "video_engine": "Clean Studio Motion Fallback (Direct AI Video unavailable)",
-    "product_source": "Bing Verified Product Photo",
+    "product_source": "Cached Real Product Photo",
     "api_notes": "vinthony/SadTalker: The current space is in the invalid state: BUILD_ERROR. Please contact the owner to fix this.; HF Lightricks/LTX-Video: ; Hard budget cap reached: spent $9.52 (₹886) + next $0.56 (₹52) > limit $9.67 (₹900)"
   }
 }
