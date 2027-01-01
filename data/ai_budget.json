@@ -1,106 +1,16 @@
 {
-  "month": "2026-12",
+  "month": "2027-01",
   "budget_inr": 900.0,
   "budget_usd": 9.67,
   "inr_per_usd": 93.1,
-  "spent_usd": 9.52,
-  "spent_inr": 886.31,
-  "videos_generated": 17,
-  "alert_80_sent": true,
-  "alert_cap_sent": true,
+  "spent_usd": 1.68,
+  "spent_inr": 156.41,
+  "videos_generated": 3,
+  "alert_80_sent": false,
+  "alert_cap_sent": false,
   "history": [
     {
-      "timestamp_utc": "2026-12-06T10:26:12Z",
-      "asin": "B09W2GFM7Y",
-      "lang": "hi",
-      "model": "gemini-omni-1.2-flash",
-      "duration_sec": 8,
-      "resolution": "720p",
-      "cost_usd": 0.56,
-      "cost_inr": 52.14
-    },
-    {
-      "timestamp_utc": "2026-12-06T10:27:39Z",
-      "asin": "B08F9G3Y8D",
-      "lang": "hi",
-      "model": "gemini-omni-1.2-flash",
-      "duration_sec": 8,
-      "resolution": "720p",
-      "cost_usd": 0.56,
-      "cost_inr": 52.14
-    },
-    {
-      "timestamp_utc": "2026-12-06T10:29:07Z",
-      "asin": "B09VDN3T3D",
-      "lang": "en",
-      "model": "gemini-omni-1.2-flash",
-      "duration_sec": 8,
-      "resolution": "720p",
-      "cost_usd": 0.56,
-      "cost_inr": 52.14
-    },
-    {
-      "timestamp_utc": "2026-12-06T14:48:25Z",
-      "asin": "B0B5LVS732",
-      "lang": "hi",
-      "model": "gemini-omni-1.2-flash",
-      "duration_sec": 8,
-      "resolution": "720p",
-      "cost_usd": 0.56,
-      "cost_inr": 52.14
-    },
-    {
-      "timestamp_utc": "2026-12-06T14:49:54Z",
-      "asin": "B08L5VZKWT",
-      "lang": "hi",
-      "model": "gemini-omni-1.2-flash",
-      "duration_sec": 8,
-      "resolution": "720p",
-      "cost_usd": 0.56,
-      "cost_inr": 52.14
-    },
-    {
-      "timestamp_utc": "2026-12-06T14:51:26Z",
-      "asin": "B09X7MPX8L",
-      "lang": "en",
-      "model": "gemini-omni-1.2-flash",
-      "duration_sec": 8,
-      "resolution": "720p",
-      "cost_usd": 0.56,
-      "cost_inr": 52.14
-    },
-    {
-      "timestamp_utc": "2026-12-06T21:29:06Z",
-      "asin": "B085M9G5N2",
-      "lang": "hi",
-      "model": "gemini-omni-1.2-flash",
-      "duration_sec": 8,
-      "resolution": "720p",
-      "cost_usd": 0.56,
-      "cost_inr": 52.14
-    },
-    {
-      "timestamp_utc": "2026-12-06T21:30:38Z",
-      "asin": "B09G9BL5CP",
-      "lang": "hi",
-      "model": "gemini-omni-1.2-flash",
-      "duration_sec": 8,
-      "resolution": "720p",
-      "cost_usd": 0.56,
-      "cost_inr": 52.14
-    },
-    {
-      "timestamp_utc": "2026-12-06T21:32:00Z",
-      "asin": "B07PGL2ZSL",
-      "lang": "en",
-      "model": "gemini-omni-1.2-flash",
-      "duration_sec": 8,
-      "resolution": "720p",
-      "cost_usd": 0.56,
-      "cost_inr": 52.14
-    },
-    {
-      "timestamp_utc": "2026-12-08T03:10:04Z",
+      "timestamp_utc": "2027-01-01T20:59:28Z",
       "asin": "B08R68L3S7",
       "lang": "hi",
       "model": "gemini-omni-1.2-flash",
@@ -110,7 +20,7 @@
       "cost_inr": 52.14
     },
     {
-      "timestamp_utc": "2026-12-08T03:11:28Z",
+      "timestamp_utc": "2027-01-01T21:00:01Z",
       "asin": "B09V3KXJPB",
       "lang": "hi",
       "model": "gemini-omni-1.2-flash",
@@ -120,38 +30,8 @@
       "cost_inr": 52.14
     },
     {
-      "timestamp_utc": "2026-12-08T03:12:51Z",
+      "timestamp_utc": "2027-01-01T21:00:36Z",
       "asin": "B08Y8J3P8K",
-      "lang": "en",
-      "model": "gemini-omni-1.2-flash",
-      "duration_sec": 8,
-      "resolution": "720p",
-      "cost_usd": 0.56,
-      "cost_inr": 52.14
-    },
-    {
-      "timestamp_utc": "2026-12-09T00:18:09Z",
-      "asin": "B07WHS7Q1F",
-      "lang": "hi",
-      "model": "gemini-omni-1.2-flash",
-      "duration_sec": 8,
-      "resolution": "720p",
-      "cost_usd": 0.56,
-      "cost_inr": 52.14
-    },
-    {
-      "timestamp_utc": "2026-12-09T00:19:30Z",
-      "asin": "B09J2M4D8P",
-      "lang": "hi",
-      "model": "gemini-omni-1.2-flash",
-      "duration_sec": 8,
-      "resolution": "720p",
-      "cost_usd": 0.56,
-      "cost_inr": 52.14
-    },
-    {
-      "timestamp_utc": "2026-12-09T00:20:52Z",
-      "asin": "B08D9N7B2L",
       "lang": "en",
       "model": "gemini-omni-1.2-flash",
       "duration_sec": 8,
